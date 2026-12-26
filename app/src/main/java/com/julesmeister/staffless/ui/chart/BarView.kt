@@ -19,7 +19,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +64,9 @@ fun stringColor(s: Char): Color = when (s) {
 }
 
 private val Ink = Color(0xFF1F1B16)
+
+/** The note sounding right now during playback (compared by identity), or null. */
+val LocalPlayingSpan = androidx.compose.runtime.compositionLocalOf<Span?> { null }
 
 /** Width of the bar-number column; the beat ruler uses it to line up with the bars. */
 val BarLabelWidth = 38.dp
@@ -234,8 +239,26 @@ private fun NoteCapsule(s: Span, n: PNote, compact: Boolean, modifier: Modifier,
         append(", ${formatBeats(s.len)} beats")
         if (s.contFromPrev) append(", held from previous bar")
     }
+    // While playing: a soft halo in the string's colour around the sounding note, and a slight lift.
+    val playing = LocalPlayingSpan.current === s
+    val lift by androidx.compose.animation.core.animateFloatAsState(if (playing) 1f else 0f, label = "playing")
     BoxWithConstraints(
         modifier
+            .graphicsLayer { val k = 1f + 0.06f * lift; scaleX = k; scaleY = k }
+            .drawBehind {
+                if (lift > 0f) {
+                    // Stacked, fading layers read as a soft glow, not an outline.
+                    for ((dp, a) in listOf(7f to 0.07f, 5f to 0.09f, 3f to 0.12f, 1.5f to 0.14f)) {
+                        val grow = dp.dp.toPx()
+                        drawRoundRect(
+                            tone.copy(alpha = a * lift),
+                            topLeft = androidx.compose.ui.geometry.Offset(-grow, -grow),
+                            size = androidx.compose.ui.geometry.Size(size.width + 2 * grow, size.height + 2 * grow),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(big.toPx() + grow),
+                        )
+                    }
+                }
+            }
             .background(fill, shape)
             .explainOnTap(onExplain, shape) { explain(s) }
             .semantics(mergeDescendants = true) { contentDescription = desc },

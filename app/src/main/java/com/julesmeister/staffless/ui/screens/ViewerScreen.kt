@@ -51,6 +51,25 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.withFrameNanos
+import com.julesmeister.staffless.audio.Pitch
+import com.julesmeister.staffless.audio.Player
+import com.julesmeister.staffless.audio.Tone
+import com.julesmeister.staffless.audio.timeline
+import com.julesmeister.staffless.audio.tones
+import com.julesmeister.staffless.ui.AppMenu
+import com.julesmeister.staffless.ui.AppMenuItem
+import com.julesmeister.staffless.ui.chart.LocalPlayingSpan
+import com.julesmeister.staffless.ui.tuner.TunerSheet
 import com.julesmeister.staffless.chart.Chart
 import com.julesmeister.staffless.chart.ChartParser
 import com.julesmeister.staffless.chart.Explanation
@@ -101,6 +120,35 @@ fun ViewerScreen(
     val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("staffless", android.content.Context.MODE_PRIVATE)
     var guideOpen by remember { mutableStateOf(prefs.getBoolean("guideOpen", true)) }
     androidx.activity.compose.BackHandler(enabled = explained != null) { explained = null }
+
+    // Playback: the whole chart through a small violin synth, with the sounding note lit up.
+    val player = remember { Player() }
+    val tapPlayer = remember { Player() }
+    val timeline = remember(chart) { timeline(chart) }
+    var bpm by remember { mutableIntStateOf(prefs.getInt("bpm", 72)) }
+    var playing by remember { mutableStateOf(false) }
+    var startBeat by remember { mutableDoubleStateOf(0.0) }
+    var beatNow by remember { mutableDoubleStateOf(0.0) }
+    var nowSpan by remember { mutableStateOf<Span?>(null) }
+    var tempoMenu by remember { mutableStateOf(false) }
+    var showTuner by remember { mutableStateOf(false) }
+    val play: (Double) -> Unit = { from ->
+        startBeat = from
+        player.play(timeline.tones(bpm, from)) { playing = false }
+        playing = true
+    }
+    val stop = { player.stop(); playing = false }
+    DisposableEffect(chart) { onDispose { player.stop(); tapPlayer.stop(); playing = false } }
+    LaunchedEffect(playing) {
+        if (!playing) { nowSpan = null; return@LaunchedEffect }
+        while (true) {
+            withFrameNanos { }
+            val s = player.seconds() ?: continue
+            beatNow = startBeat + s * bpm / 60.0
+            nowSpan = timeline.spanAt(beatNow)
+        }
+    }
+    val listState = rememberLazyListState()
     val haze = rememberHazeState()
     // Fixed chrome height (status bar + 8 + toolbar 56 + 8 + ruler 30), so content never starts under
     // the glass, even right after a rotation.
@@ -121,15 +169,37 @@ fun ViewerScreen(
             com.julesmeister.staffless.ui.chart.chartFingerSp(chart.bars, barWidth, metrics, false, density)
         }
 
+        // Follow the music: keep the sounding line in view, with the line before it above.
+        val header = 2 + (if (chart.melodyIssues.isNotEmpty()) 1 else 0) + (if (chart.warnings.isNotEmpty()) 1 else 0)
+        val barOf = remember(chart) {
+            java.util.IdentityHashMap<Span, Int>().apply { chart.bars.forEachIndexed { i, b -> b.spans.forEach { put(it, i) } } }
+        }
+        val nowLine = nowSpan?.let { barOf[it] }?.let { it / perLine }
+        LaunchedEffect(nowLine) {
+            val line = nowLine ?: return@LaunchedEffect
+            val info = listState.layoutInfo
+            val item = info.visibleItemsInfo.firstOrNull { it.index == header + line }
+            val low = info.viewportEndOffset - (info.viewportEndOffset - info.viewportStartOffset) / 4
+            if (item == null || item.offset + item.size > low) {
+                listState.animateScrollToItem(header + maxOf(0, line - 1))
+            }
+        }
+
+        CompositionLocalProvider(LocalPlayingSpan provides nowSpan) {
         LazyColumn(
             // The chart is the haze source, so it must be opaque.
             Modifier.fillMaxSize().background(bg).hazeSource(haze),
+            state = listState,
             // Extra room at the bottom so the explanation card never hides the last bars.
             contentPadding = PaddingValues(top = chromeH + 12.dp, bottom = bottomInset + 220.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             item {
-                Row(Modifier.width(contentWidth).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.width(contentWidth).horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     // Borderless: an off chip is a quiet fill, an on chip a tinted one.
                     val chipColors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -138,6 +208,38 @@ fun ViewerScreen(
                         enabled = true, selected = false, borderColor = androidx.compose.ui.graphics.Color.Transparent,
                         selectedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
                     )
+                    FilterChip(
+                        playing, { if (playing) stop() else play(0.0) },
+                        label = { Text(if (playing) "Stop" else "Play") }, colors = chipColors, border = noBorder,
+                        leadingIcon = {
+                            if (playing) Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                                Box(Modifier.size(11.dp).background(androidx.compose.material3.LocalContentColor.current, RoundedCornerShape(2.dp)))
+                            } else Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
+                        },
+                    )
+                    Box {
+                        FilterChip(
+                            false, { tempoMenu = true },
+                            label = { Text("$bpm bpm") }, colors = chipColors, border = noBorder,
+                            trailingIcon = { Icon(Icons.Default.KeyboardArrowDown, "Choose speed", Modifier.size(18.dp)) },
+                        )
+                        AppMenu(tempoMenu, { tempoMenu = false }) {
+                            listOf(48 to "Very slow", 60 to "Slow", 72 to "Easy", 84 to "Steady", 96 to "Moving", 112 to "Lively").forEach { (b, name) ->
+                                AppMenuItem("$b bpm · $name", {
+                                    tempoMenu = false
+                                    bpm = b
+                                    prefs.edit().putInt("bpm", b).apply()
+                                    // Carry on from the same spot at the new speed.
+                                    if (playing) { val at = beatNow; player.stop(); play(at) }
+                                }, selected = b == bpm)
+                            }
+                        }
+                    }
+                    FilterChip(
+                        false, { showTuner = true },
+                        label = { Text("Tuner") }, colors = chipColors, border = noBorder,
+                    )
+                    Box(Modifier.padding(horizontal = 4.dp).size(width = 1.dp, height = 20.dp).background(MaterialTheme.colorScheme.outlineVariant))
                     FilterChip(
                         guideOpen, { guideOpen = !guideOpen; prefs.edit().putBoolean("guideOpen", guideOpen).apply() },
                         label = { Text("Guide") }, colors = chipColors, border = noBorder,
@@ -187,11 +289,22 @@ fun ViewerScreen(
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(BarGap)) {
-                        line.forEach { BarView(it, chart.beats, Modifier.weight(1f), showBow = showBow, showSlurs = showSlurs, onExplain = { e -> explained = e }, fingerSp = fingerSp) }
+                        line.forEach {
+                            BarView(
+                                it, chart.beats, Modifier.weight(1f), showBow = showBow, showSlurs = showSlurs, fingerSp = fingerSp,
+                                onExplain = { e ->
+                                    explained = e
+                                    // Hear the tapped note (not while the whole chart is playing).
+                                    val midi = e.span?.takeIf { s -> s.kind == Kind.NOTE }?.note?.let(Pitch::midi)
+                                    if (midi != null && !playing) tapPlayer.play(listOf(Tone(0.0, 0.9, Pitch.hz(midi))))
+                                },
+                            )
+                        }
                         repeat(perLine - line.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
+        }
         }
 
         // Floating glass chrome: toolbar plus a beat ruler that lines up with the bar columns.
@@ -249,6 +362,10 @@ fun ViewerScreen(
             explained?.let { last.value = it }
             last.value?.let { e -> ExplainCard(e, haze, Modifier.width(minOf(contentWidth, 560.dp))) { explained = null } }
         }
+    }
+    if (showTuner) {
+        LaunchedEffect(Unit) { stop() }
+        TunerSheet { showTuner = false }
     }
 }
 

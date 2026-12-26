@@ -99,8 +99,12 @@ fun LibraryScreen(
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         containerColor = bg,
         topBar = {
-            if (pane) androidx.compose.material3.TopAppBar(title, actions = { com.julesmeister.staffless.ui.SizeButton() }, colors = barColors, scrollBehavior = scroll)
-            else androidx.compose.material3.LargeTopAppBar(title, actions = { com.julesmeister.staffless.ui.SizeButton() }, colors = barColors, scrollBehavior = scroll)
+            val actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+                com.julesmeister.staffless.ui.tuner.TunerButton()
+                com.julesmeister.staffless.ui.SizeButton()
+            }
+            if (pane) androidx.compose.material3.TopAppBar(title, actions = actions, colors = barColors, scrollBehavior = scroll)
+            else androidx.compose.material3.LargeTopAppBar(title, actions = actions, colors = barColors, scrollBehavior = scroll)
         },
     ) { inner ->
     Box(Modifier.fillMaxSize()) {
