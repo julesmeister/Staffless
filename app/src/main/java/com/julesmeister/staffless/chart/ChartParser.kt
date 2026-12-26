@@ -291,12 +291,48 @@ object ChartParser {
         val out = mutableMapOf<Pair<Char, Int>, Char>()
         val line = Regex("""^\s*(low|high)\s+fingers?\s*:(.*)$""", RegexOption.IGNORE_CASE)
         val token = Regex("""\b([GDAE])([1-4])([LH])?\b""")
+        val spoken = mutableMapOf<Pair<Char, Int>, Char>()
         intro.forEach { l ->
-            val m = line.find(l) ?: return@forEach
+            val m = line.find(l)
+            if (m == null) { spoken.putAll(sentenceShifts(l)); return@forEach }
             val fallback = if (m.groupValues[1].equals("low", true)) 'L' else 'H'
             token.findAll(m.groupValues[2]).forEach { t ->
                 out[t.groupValues[1][0] to t.groupValues[2].toInt()] = t.groupValues[3].firstOrNull() ?: fallback
             }
+        }
+        // A "Low fingers:" list is more exact than a sentence, so it wins.
+        spoken.forEach { (k, v) -> out.putIfAbsent(k, v) }
+        return out
+    }
+
+    private val ordinal = mapOf("first" to 1, "second" to 2, "third" to 3, "fourth" to 4)
+
+    /**
+     * Plain-English finger notes: "All 1st and 2nd fingers are low", "Low 2nd finger on the A and E strings",
+     * "3rd finger is high on D". Lines about one bar are left alone; so is a clause that says both low and high.
+     */
+    internal fun sentenceShifts(line: String): Map<Pair<Char, Int>, Char> {
+        val out = mutableMapOf<Pair<Char, Int>, Char>()
+        if (Regex("""\bbars?\b|\bmeasures?\b""", RegexOption.IGNORE_CASE).containsMatchIn(line)) return out
+        line.split(Regex("""[.;]|,\s*but\b|\bexcept\b""", RegexOption.IGNORE_CASE)).forEach { clause ->
+            if (!Regex("""\bfingers?\b""", RegexOption.IGNORE_CASE).containsMatchIn(clause)) return@forEach
+            val low = Regex("""\blow\b""", RegexOption.IGNORE_CASE).containsMatchIn(clause)
+            val high = Regex("""\bhigh\b""", RegexOption.IGNORE_CASE).containsMatchIn(clause)
+            if (low == high) return@forEach
+            val shift = if (low) 'L' else 'H'
+            val notes = Regex("""\b([GDAE])([1-4])\b""").findAll(clause).toList()
+            if (notes.isNotEmpty()) {
+                notes.forEach { out[it.groupValues[1][0] to it.groupValues[2].toInt()] = shift }
+                return@forEach
+            }
+            val fingers = Regex("""\b([1-4])(?:st|nd|rd|th)?\b|\b(first|second|third|fourth)\b""", RegexOption.IGNORE_CASE)
+                .findAll(clause).map { it.groupValues[1].toIntOrNull() ?: ordinal.getValue(it.groupValues[2].lowercase()) }.toSet()
+            if (fingers.isEmpty()) return@forEach
+            // "on the A and E strings": capital letters that lead up to the word "string".
+            val named = Regex("""\b([GDAE])(?=(?:\s*(?:,|and|&|or)\s*[GDAE])*\s*strings?\b)""").findAll(clause).map { it.groupValues[1][0] } +
+                Regex("""\bon\s+(?:the\s+)?([GDAE])\b""").findAll(clause).map { it.groupValues[1][0] }
+            val strings = named.toSet().ifEmpty { setOf('G', 'D', 'A', 'E') }
+            strings.forEach { s -> fingers.forEach { f -> out[s to f] = shift } }
         }
         return out
     }

@@ -27,6 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +63,52 @@ import com.julesmeister.staffless.ui.theme.Wordmark
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
+private enum class Sort(val label: String) { Recent("Recent"), Title("A–Z") }
+
+/** A flat, borderless search box: a soft fill, a search glyph, and a clear button once there's text. */
+@Composable
+private fun SearchField(value: String, onChange: (String) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainer).padding(start = 14.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Default.Search, null, Modifier.size(20.dp), tint = cs.onSurfaceVariant)
+        Box(Modifier.weight(1f).padding(start = 10.dp), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) Text("Search charts", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
+            androidx.compose.foundation.text.BasicTextField(
+                value, onChange, singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(cs.primary),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Search charts" },
+            )
+        }
+        if (value.isNotEmpty()) IconButton({ onChange("") }, Modifier.size(36.dp)) {
+            Icon(Icons.Default.Close, "Clear search", Modifier.size(18.dp), tint = cs.onSurfaceVariant)
+        }
+    }
+}
+
+/** Recent / A–Z as a small two-part switch; the current one is a raised white segment. */
+@Composable
+private fun SortToggle(sort: Sort, onPick: (Sort) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.clip(RoundedCornerShape(10.dp)).background(cs.surfaceContainer).padding(3.dp).selectableGroup()) {
+        Sort.entries.forEach { s ->
+            val on = s == sort
+            Text(
+                s.label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (on) cs.onSurface else cs.onSurfaceVariant,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                    .background(if (on) com.julesmeister.staffless.ui.dialogColor() else androidx.compose.ui.graphics.Color.Transparent)
+                    .selectable(on, role = Role.Tab) { onPick(s) }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
 /**
  * The sheet library. On phones and tablets in portrait it fills the screen as a grid; on wide
  * landscape it is the narrow list pane ([pane] = true) beside the open chart, with [selectedId] marked.
@@ -79,6 +127,14 @@ fun LibraryScreen(
 ) {
     var toDelete by remember { mutableStateOf<Sheet?>(null) }
     var choosingPart by remember { mutableStateOf(false) }
+    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("staffless", android.content.Context.MODE_PRIVATE)
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var sort by remember { mutableStateOf(runCatching { Sort.valueOf(prefs.getString("librarySort", null) ?: "") }.getOrDefault(Sort.Recent)) }
+    val shown = remember(sheets, query, sort) {
+        val words = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        sheets.filter { s -> words.all { s.title.lowercase().contains(it) } }
+            .let { l -> if (sort == Sort.Recent) l.sortedByDescending { it.updatedAt } else l.sortedBy { it.title.lowercase() } }
+    }
     val haze = rememberHazeState()
     val bg = MaterialTheme.colorScheme.background
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -115,14 +171,32 @@ fun LibraryScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (sheets.size >= 2) {
+                item(span = { GridItemSpan(maxLineSpan) }) { SearchField(query, { query = it }) }
+            }
             item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        when {
+                            sheets.isEmpty() -> "No charts yet"
+                            query.isNotBlank() -> "${shown.size} of ${sheets.size}"
+                            sheets.size == 1 -> "1 chart"
+                            else -> "${sheets.size} charts"
+                        },
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f).padding(start = 4.dp),
+                    )
+                    if (sheets.size >= 2) SortToggle(sort) { sort = it; prefs.edit().putString("librarySort", it.name).apply() }
+                }
+            }
+            if (query.isNotBlank() && shown.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
-                    when (sheets.size) { 0 -> "No charts yet"; 1 -> "1 chart"; else -> "${sheets.size} charts" },
-                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp),
+                    "No charts match \u201c${query.trim()}\u201d",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, top = 8.dp),
                 )
             }
-            items(sheets, key = { it.id }) { sheet ->
+            items(shown, key = { it.id }) { sheet ->
                 SheetCard(sheet, selected = sheet.id == selectedId, onOpen = { onOpen(sheet.id) }, onDelete = { toDelete = sheet })
             }
             // While the library is small, show how a chart gets in.
@@ -138,7 +212,7 @@ fun LibraryScreen(
             onCopyPrompt = { choosingPart = true },
             onPasteChart = onPasteChart,
             onWrite = { onImport() },
-            modifier = Modifier.align(if (pane) Alignment.BottomCenter else Alignment.BottomEnd)
+            modifier = Modifier.align(Alignment.BottomEnd)
                 .navigationBarsPadding().padding(20.dp),
         )
     }

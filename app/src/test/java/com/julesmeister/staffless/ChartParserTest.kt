@@ -10,6 +10,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChartParserTest {
+    @Test fun fingerSentences() {
+        fun s(l: String) = ChartParser.sentenceShifts(l)
+        val all = s("All 1st and 2nd fingers are low.")
+        assertEquals(8, all.size)
+        assertEquals('L', all['A' to 1]); assertEquals('L', all['G' to 2])
+        assertEquals(setOf('A' to 2, 'E' to 2), s("Low 2nd finger on the A and E strings").keys)
+        assertEquals(mapOf(('D' to 3) to 'H'), s("3rd finger is high on D"))
+        assertEquals(emptyMap<Pair<Char, Int>, Char>(), s("Bar 12: 2nd finger is high"))
+        assertEquals(emptyMap<Pair<Char, Int>, Char>(), s("Watch the low and high 2nd fingers"))
+        // The chart then shows (and plays) plain A2 as low.
+        val c = ChartParser.parse("All 1st and 2nd fingers are low.\n\nBAR 1     2     3     4\n1   A2    A1    A3    A2H")
+        assertEquals(listOf('L', 'L', null, 'H'), c.bars[0].spans.map { it.note?.shift })
+    }
+
     @Test fun exampleParsesWithoutWarnings() {
         val c = ChartParser.parse(Samples.exampleSource)
         assertEquals(emptyList<String>(), c.warnings)

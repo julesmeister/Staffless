@@ -426,26 +426,28 @@ private fun ChartGuide(chart: Chart, wide: Boolean, open: Boolean, onToggle: () 
         }
     }
     val notes: @Composable (Modifier) -> Unit = { m ->
-        section("Finger notes", m) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                // Same two-column rows as "How to read": a label or pill on the left, the note on the right.
+        section("Fingers in this piece", m) {
+            FingerMap(chart)
+            if (chart.intro.isNotEmpty()) Column(
+                Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("From the chart", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 chart.intro.forEach { line ->
                     val n = introNote(line)
-                    KeyRow(
-                        {
-                            when {
-                                n.note != null -> NotePill(Span(Kind.NOTE, 1f, n.note), Modifier.size(width = if (n.note.shift != null) 76.dp else 56.dp, height = 40.dp))
-                                n.label != null -> Text(
-                                    n.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    maxLines = 1,
-                                    modifier = Modifier.background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(50))
-                                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                                )
-                                else -> Box(Modifier.padding(start = 6.dp).size(6.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)))
-                            }
-                        },
-                        n.text,
-                    )
+                    when {
+                        n.note != null -> KeyRow({ NotePill(Span(Kind.NOTE, 1f, n.note), Modifier.size(width = 56.dp, height = 40.dp)) }, n.text)
+                        n.label != null -> Row(verticalAlignment = Alignment.Top) {
+                            Text(
+                                n.label, Modifier.width(92.dp).padding(top = 1.dp),
+                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+                            )
+                            Text(n.text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        }
+                        // A plain sentence reads best as a sentence: no bullet, no empty column.
+                        else -> Text(n.text, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             }
         }
@@ -487,6 +489,57 @@ private fun ChartGuide(chart: Chart, wide: Boolean, open: Boolean, onToggle: () 
         }
     }
 }
+}
+
+/**
+ * Every finger the piece uses, as a grid: one row per string (open string first), one column per finger,
+ * each cell the pill as the chart draws it with the note it makes. Fingers the piece never uses stay empty.
+ */
+@Composable
+private fun FingerMap(chart: Chart) {
+    // (string, finger) -> the shift the chart uses most for it.
+    val used = remember(chart) {
+        chart.bars.flatMap { it.spans }.mapNotNull { it.note }
+            .groupBy { it.string to it.finger }
+            .mapValues { (_, ns) -> ns.groupingBy { it.shift }.eachCount().maxBy { it.value }.key }
+    }
+    val strings = listOf('G', 'D', 'A', 'E').filter { s -> used.keys.any { it.first == s } }
+    val cellW = 56.dp
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Open", Modifier.width(cellW), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, color = muted)
+            listOf("1st", "2nd", "3rd", "4th").forEach {
+                Text(it, Modifier.width(cellW), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, color = muted)
+            }
+        }
+        strings.forEach { s ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                (0..4).forEach { f ->
+                    Column(Modifier.width(cellW), horizontalAlignment = Alignment.CenterHorizontally) {
+                        val has = (s to f) in used || f == 0
+                        if (has) {
+                            val n = PNote(s, f, used[s to f])
+                            NotePill(Span(Kind.NOTE, 1f, n), Modifier.size(width = cellW, height = 40.dp))
+                            val midi = com.julesmeister.staffless.audio.Pitch.midi(n)
+                            Text(
+                                midi?.let { com.julesmeister.staffless.audio.Pitch.name(it) } ?: "",
+                                style = MaterialTheme.typography.labelMedium, color = muted, modifier = Modifier.padding(top = 2.dp),
+                            )
+                        } else {
+                            // Not used in this piece: a quiet empty slot keeps the columns lined up.
+                            Box(Modifier.size(width = cellW, height = 40.dp).padding(3.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f), RoundedCornerShape(50)))
+                            Text("", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 2.dp))
+                        }
+                    }
+                }
+            }
+        }
+        Text(
+            "Letter under each pill: the note it plays. Empty: not used in this piece.",
+            style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(top = 2.dp),
+        )
+    }
 }
 
 private data class IntroNote(val label: String?, val note: PNote?, val text: String)
