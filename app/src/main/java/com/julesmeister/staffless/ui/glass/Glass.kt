@@ -22,6 +22,27 @@ import dev.chrisbanes.haze.glass.SurfaceProfile
 import dev.chrisbanes.haze.glass.hazeGlass
 
 /**
+ * A frosted card for lists sitting on glass (the library panel): bright at the top, softer below, lifted by
+ * a soft shadow, no outline. Opaque on purpose: a see-through fill would show its own shadow underneath.
+ * [selected] tints it with the accent container, the way a selected sidebar row is filled.
+ */
+@Composable
+fun Modifier.glassCard(shape: androidx.compose.ui.graphics.Shape, selected: Boolean = false): Modifier {
+    val cs = MaterialTheme.colorScheme
+    val dark = cs.background.luminance() < 0.5f
+    val under = cs.surfaceContainerLow
+    val (top, bottom) = when {
+        selected && dark -> androidx.compose.ui.graphics.lerp(under, cs.secondaryContainer, 0.75f) to androidx.compose.ui.graphics.lerp(under, cs.secondaryContainer, 0.55f)
+        selected -> androidx.compose.ui.graphics.lerp(cs.secondaryContainer, Color.White, 0.35f) to cs.secondaryContainer
+        dark -> androidx.compose.ui.graphics.lerp(under, Color.White, 0.10f) to androidx.compose.ui.graphics.lerp(under, Color.White, 0.04f)
+        else -> androidx.compose.ui.graphics.lerp(under, Color.White, 0.92f) to androidx.compose.ui.graphics.lerp(under, Color.White, 0.55f)
+    }
+    return this
+        .shadow(if (dark) 2.dp else 5.dp, shape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.16f))
+        .background(Brush.verticalGradient(listOf(top, bottom)), shape)
+}
+
+/**
  * Liquid Glass for the app's chrome only (toolbars, the beat ruler, the import button), never for the
  * chart itself: glass floats above content, content stays opaque. Recipe from the apple-liquid-glass
  * skill (Haze 2.0.1). Haze falls back to a plain veil where refraction isn't available (< Android 13).
@@ -74,8 +95,12 @@ fun Modifier.liquidGlass(
     // Refraction needs Android 13+. Below that, Haze's fallback reads as an outlined box, so draw a
     // flat, solid surface instead: same shape and lift, no rim.
     if (Build.VERSION.SDK_INT < 33) {
-        val flat = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLowest
-        return this.then(lift).background(flat.copy(alpha = 0.96f), shape)
+        val cs = MaterialTheme.colorScheme
+        // Fully opaque: without blur, any see-through lets the content behind ghost through the text.
+        // A light-from-above gradient stands in for the glass's sheen.
+        val fill = if (dark) Brush.verticalGradient(listOf(cs.surfaceContainerHighest, cs.surfaceContainerHigh))
+            else Brush.verticalGradient(listOf(cs.surfaceContainerLowest, cs.surfaceContainerLow))
+        return this.then(lift).background(fill, shape)
     }
     return this
         .then(lift)

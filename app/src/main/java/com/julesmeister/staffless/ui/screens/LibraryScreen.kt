@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -59,6 +60,7 @@ import com.julesmeister.staffless.chart.Part
 import com.julesmeister.staffless.data.Sheet
 import com.julesmeister.staffless.ui.chart.BarView
 import com.julesmeister.staffless.ui.glass.liquidGlass
+import com.julesmeister.staffless.ui.glass.glassCard
 import com.julesmeister.staffless.ui.theme.Wordmark
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -124,6 +126,8 @@ fun LibraryScreen(
     onDelete: (String) -> Unit,
     pane: Boolean = false,
     selectedId: String? = null,
+    /** Floating panel only: hides the panel (the chart's own ☰ is underneath it). */
+    onClose: (() -> Unit)? = null,
 ) {
     var toDelete by remember { mutableStateOf<Sheet?>(null) }
     var choosingPart by remember { mutableStateOf(false) }
@@ -136,14 +140,15 @@ fun LibraryScreen(
             .let { l -> if (sort == Sort.Recent) l.sortedByDescending { it.updatedAt } else l.sortedBy { it.title.lowercase() } }
     }
     val haze = rememberHazeState()
-    val bg = MaterialTheme.colorScheme.background
+    // In the floating panel the glass is the background, so the list itself is see-through.
+    val bg = if (pane) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.background
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottom = if (pane) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     val scroll = if (pane) androidx.compose.material3.TopAppBarDefaults.pinnedScrollBehavior()
         else androidx.compose.material3.TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val barColors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
-        containerColor = bg, scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = bg, scrolledContainerColor = if (pane) bg else MaterialTheme.colorScheme.surfaceContainer,
     )
     val title: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -154,12 +159,20 @@ fun LibraryScreen(
     androidx.compose.material3.Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         containerColor = bg,
+        // The floating panel already sits inside the system bars.
+        contentWindowInsets = if (pane) WindowInsets(0) else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
         topBar = {
             val actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
                 com.julesmeister.staffless.ui.tuner.TunerButton()
                 com.julesmeister.staffless.ui.SizeButton()
             }
-            if (pane) androidx.compose.material3.TopAppBar(title, actions = actions, colors = barColors, scrollBehavior = scroll)
+            if (pane) androidx.compose.material3.TopAppBar(
+                title, actions = actions, colors = barColors, scrollBehavior = scroll,
+                windowInsets = WindowInsets(0),
+                navigationIcon = {
+                    if (onClose != null) IconButton(onClose) { Icon(Icons.Default.Menu, "Hide library") }
+                },
+            )
             else androidx.compose.material3.LargeTopAppBar(title, actions = actions, colors = barColors, scrollBehavior = scroll)
         },
     ) { inner ->
@@ -239,15 +252,14 @@ private fun SheetCard(sheet: Sheet, selected: Boolean, onOpen: () -> Unit, onDel
     val chart = remember(sheet.source) { ChartParser.parse(sheet.source) }
     var menu by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
-    androidx.compose.material3.Card(
-        onClick = onOpen,
-        // Slight corners only; selection is just a deeper fill.
-        shape = RoundedCornerShape(8.dp),
-        colors = androidx.compose.material3.CardDefaults.cardColors(
-            containerColor = if (selected) cs.surfaceContainerHighest else cs.surfaceContainerLow,
-            contentColor = cs.onSurface,
-        ),
-        modifier = Modifier.semantics { this.selected = selected },
+    // Slight corners only; frosted glass, with the open chart tinted.
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        Modifier.fillMaxWidth()
+            .glassCard(shape, selected)
+            .clip(shape)
+            .clickable(role = Role.Button, onClick = onOpen)
+            .semantics { this.selected = selected },
     ) {
         val bars = chart.bars.count { !it.pickup }
         val now = System.currentTimeMillis()
@@ -289,6 +301,7 @@ private fun SheetCard(sheet: Sheet, selected: Boolean, onOpen: () -> Unit, onDel
         }
     }
 }
+
 
 /**
  * The FAB: a glass button that opens into the three ways a chart gets in.

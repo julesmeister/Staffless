@@ -11,6 +11,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -42,6 +43,11 @@ import com.julesmeister.staffless.data.Sheet
 import com.julesmeister.staffless.data.SheetsViewModel
 import com.julesmeister.staffless.ui.screens.EditScreen
 import com.julesmeister.staffless.ui.screens.LibraryScreen
+import com.julesmeister.staffless.ui.glass.liquidGlass
+import dev.chrisbanes.haze.hazeSource
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.draw.clip
 import com.julesmeister.staffless.ui.screens.ViewerScreen
 import kotlinx.coroutines.launch
 
@@ -144,19 +150,12 @@ private fun AppContent(
                 twoPane -> {
                     // Tablet landscape: library list on the left, the open chart on the right.
                     val open = sheet ?: sheets.firstOrNull()
-                    Row(Modifier.fillMaxSize()) {
-                        // Collapsible: hiding it gives the chart the full width.
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = sidebarOpen || open == null,
-                            enter = androidx.compose.animation.expandHorizontally() + fadeIn(),
-                            exit = androidx.compose.animation.shrinkHorizontally() + fadeOut(),
-                        ) {
-                            Row {
-                                Box(Modifier.width(340.dp).fillMaxHeight()) { library(true, open?.id) }
-                                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            }
-                        }
-                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                    val showSide = sidebarOpen || open == null
+                    // The library floats over the chart as a glass panel. The chart keeps its full width,
+                    // so opening and closing never makes it re-fit (that took one long, visible frame).
+                    val sideHaze = dev.chrisbanes.haze.rememberHazeState()
+                    Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxSize().hazeSource(sideHaze)) {
                             AnimatedContent(open?.id, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "detail") { id ->
                                 val s = sheets.firstOrNull { it.id == id }
                                 if (s != null) ViewerScreen(
@@ -166,6 +165,32 @@ private fun AppContent(
                                 else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text("Import a chart to begin.", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
+                            }
+                        }
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showSide,
+                            enter = androidx.compose.animation.slideInHorizontally { -it } + fadeIn(),
+                            exit = androidx.compose.animation.slideOutHorizontally { -it } + fadeOut(),
+                        ) {
+                            val panel = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
+                            Box(
+                                Modifier.statusBarsPadding().navigationBarsPadding()
+                                    .padding(start = 12.dp, top = 8.dp, bottom = 12.dp)
+                                    .width(340.dp).fillMaxHeight()
+                                    .liquidGlass(sideHaze, panel, floating = true)
+                                    .clip(panel),
+                            ) {
+                                LibraryScreen(
+                                    sheets,
+                                    onOpen = { dest = Dest(Where.Viewer, it) },
+                                    onImport = { dest = Dest(Where.Edit) },
+                                    onCopyPrompt = copyPrompt,
+                                    onPasteChart = pasteChart,
+                                    onDelete = vm::delete,
+                                    pane = true,
+                                    selectedId = open?.id,
+                                    onClose = if (open != null) ({ sidebarOpen = false }) else null,
+                                )
                             }
                         }
                     }
