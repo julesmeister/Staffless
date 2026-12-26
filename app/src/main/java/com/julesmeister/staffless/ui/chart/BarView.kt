@@ -264,16 +264,22 @@ private fun NoteCapsule(s: Span, n: PNote, compact: Boolean, modifier: Modifier,
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
             ) {
                 letter(); finger()
-                if (n.shift != null && w >= 26.dp) shift()
             }
         } else {
             Row(
                 Modifier.fillMaxSize().padding(horizontal = if (snug) 4.dp else 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
             ) {
-                letter(); finger(); shift()
+                letter(); finger()
+                // Wide pills carry the L/H as an inline badge; narrow ones get a corner tag below.
+                if (!snug) shift()
             }
         }
+        if (n.shift != null && (snug || stacked)) Text(
+            n.shift.toString(), fontSize = 9.sp, lineHeight = 9.sp, fontWeight = FontWeight.Bold,
+            color = onFill.copy(alpha = 0.85f),
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = if (w < 40.dp) 5.dp else 8.dp),
+        )
         if (s.fermata) Box(Modifier.align(Alignment.TopCenter).padding(top = 2.dp)) { FermataGlyph(onFill, 14.dp) }
     }
 }

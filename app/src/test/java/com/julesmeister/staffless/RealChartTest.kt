@@ -51,7 +51,7 @@ P   .     .     A0*   A0*
 
     @Test fun pairedNotesSplitTheBeat() {
         val bar2 = chart.bars.first { it.label == "2" }
-        assertEquals(listOf("A3", "A2", "A2", "A2", "A3"), bar2.spans.map { it.note?.label })
+        assertEquals(listOf("A3", "A2L", "A2L", "A2L", "A3"), bar2.spans.map { it.note?.label })
         assertEquals(listOf(2f, .5f, .5f, .5f, .5f), bar2.spans.map { it.len })
         assertEquals(8, chart.bars.first { it.label == "17" }.spans.size)
     }
@@ -67,5 +67,18 @@ P   .     .     A0*   A0*
         val bar7 = chart.bars.first { it.label == "7" }
         assertTrue(bar7.spans.last().contToNext)
         assertTrue(chart.bars.first { it.label == "8" }.spans.first().contFromPrev)
+    }
+
+    @Test fun lowFingerHeaderMarksPlainNotes() {
+        val notes = chart.bars.flatMap { it.spans }.mapNotNull { it.note }
+        // A1, A2, D2, E1 are listed as low; A3 and D3 are not, and open strings never shift.
+        assertTrue(notes.filter { it.string == 'A' && it.finger in 1..2 }.all { it.shift == 'L' })
+        assertTrue(notes.filter { it.string == 'E' && it.finger == 1 }.all { it.shift == 'L' })
+        assertTrue(notes.filter { it.finger == 3 || it.finger == 0 }.all { it.shift == null })
+    }
+
+    @Test fun explicitMarkBeatsHeader() {
+        val c = ChartParser.parse("Low fingers: A2L\n\nBAR 1     2     3     4\n1   A2H   -     A2    -")
+        assertEquals(listOf('H', 'L'), c.bars.single().spans.map { it.note?.shift })
     }
 }

@@ -153,7 +153,8 @@ object ChartParser {
         if (inSlur) warnings += "A slur ( was opened but never closed )."
         if (bars.isEmpty()) warnings += "No bars found. Each bar needs a label like 1, 2 or P at the start of its line."
         // Freeze after all cross-bar flags (contToNext) are known.
-        val frozen = bars.mapIndexed { i, b -> b.copy(spans = allBuilders[i].map { it.freeze() }) }
+        val defaults = defaultShifts(intro)
+        val frozen = bars.mapIndexed { i, b -> b.copy(spans = allBuilders[i].map { applyShift(it.freeze(), defaults) }) }
         return Chart(beats, intro, frozen, warnings, melodyIssues.distinct())
     }
 
@@ -280,5 +281,31 @@ object ChartParser {
             else rest.toFloatOrNull() ?: return null
         }
         return sum
+    }
+
+    /**
+     * Header lines like "Low fingers: D2L, A1L, A2L" (or "High fingers: ...") say how a finger is
+     * placed wherever the chart writes it plain. Returns (string, finger) -> 'L' or 'H'.
+     */
+    internal fun defaultShifts(intro: List<String>): Map<Pair<Char, Int>, Char> {
+        val out = mutableMapOf<Pair<Char, Int>, Char>()
+        val line = Regex("""^\s*(low|high)\s+fingers?\s*:(.*)$""", RegexOption.IGNORE_CASE)
+        val token = Regex("""\b([GDAE])([1-4])([LH])?\b""")
+        intro.forEach { l ->
+            val m = line.find(l) ?: return@forEach
+            val fallback = if (m.groupValues[1].equals("low", true)) 'L' else 'H'
+            token.findAll(m.groupValues[2]).forEach { t ->
+                out[t.groupValues[1][0] to t.groupValues[2].toInt()] = t.groupValues[3].firstOrNull() ?: fallback
+            }
+        }
+        return out
+    }
+
+    /** Marks a plain note with the header's L/H; a mark written on the note itself always wins. */
+    private fun applyShift(s: Span, defaults: Map<Pair<Char, Int>, Char>): Span {
+        val n = s.note ?: return s
+        if (n.shift != null || defaults.isEmpty()) return s
+        val shift = defaults[n.string to n.finger] ?: return s
+        return s.copy(note = n.copy(shift = shift))
     }
 }
