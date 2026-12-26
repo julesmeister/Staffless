@@ -55,6 +55,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
+import kotlin.math.roundToInt
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -84,6 +86,7 @@ import com.julesmeister.staffless.ui.chart.FermataGlyph
 import com.julesmeister.staffless.ui.chart.NotePill
 import com.julesmeister.staffless.ui.chart.SlurGlyph
 import com.julesmeister.staffless.ui.chart.MelodyBanner
+import com.julesmeister.staffless.ui.glass.glassCard
 import com.julesmeister.staffless.ui.glass.liquidGlass
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -156,8 +159,12 @@ fun ViewerScreen(
     val bg = MaterialTheme.colorScheme.background
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    // Side margins of the sheet, set with the slider in the settings menu.
+    var margin by remember { mutableIntStateOf(prefs.getInt("sheetMargin", 16)) }
+    var settingsOpen by remember { mutableStateOf(false) }
+
     BoxWithConstraints(Modifier.fillMaxSize().background(bg)) {
-        val usable = minOf(maxWidth, 1400.dp) - 32.dp
+        val usable = (maxWidth - (margin * 2).dp).coerceAtLeast(240.dp)
         val perLine = barsPerLine(usable)
         val contentWidth = if (perLine == 1) minOf(usable, 720.dp) else usable
         val lines = remember(chart, perLine) { chart.bars.chunked(perLine) }
@@ -315,7 +322,7 @@ fun ViewerScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
-                Modifier.fillMaxWidth().height(56.dp).liquidGlass(haze).padding(horizontal = 6.dp),
+                Modifier.fillMaxWidth().height(56.dp).liquidGlass(haze, floating = true, sheen = false).padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 when {
@@ -330,10 +337,32 @@ fun ViewerScreen(
                     style = MaterialTheme.typography.titleLarge, maxLines = 1,
                 )
                 com.julesmeister.staffless.ui.SizeButton()
+                Box {
+                    IconButton({ settingsOpen = true }) { Icon(Icons.Default.Settings, "Chart settings") }
+                    AppMenu(settingsOpen, { settingsOpen = false }) {
+                        Column(Modifier.width(300.dp).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Sheet margins", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                                Text(if (margin == 0) "None" else "$margin dp", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            // Steps of 8 dp: each change re-fits the chart once, so a few clean stops beat a smooth drag.
+                            androidx.compose.material3.Slider(
+                                value = margin.toFloat(),
+                                onValueChange = { margin = (it / 8f).roundToInt() * 8 },
+                                onValueChangeFinished = { prefs.edit().putInt("sheetMargin", margin).apply() },
+                                valueRange = 0f..160f, steps = 19,
+                            )
+                            Row {
+                                Text("Wider sheet", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("More space at the sides", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
                 IconButton(onEdit) { Icon(Icons.Default.Edit, "Edit chart text") }
             }
             Row(
-                Modifier.fillMaxWidth().height(30.dp).liquidGlass(haze, RoundedCornerShape(15.dp)),
+                Modifier.fillMaxWidth().height(30.dp).liquidGlass(haze, RoundedCornerShape(15.dp), floating = true, sheen = false),
                 horizontalArrangement = Arrangement.spacedBy(BarGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -372,7 +401,7 @@ fun ViewerScreen(
 /** The tapped symbol: its own pill, a title and summary, then short labelled facts. */
 @Composable
 private fun ExplainCard(e: Explanation, haze: dev.chrisbanes.haze.HazeState, modifier: Modifier, onClose: () -> Unit) {
-    Column(modifier.liquidGlass(haze, RoundedCornerShape(28.dp), floating = true).padding(20.dp)) {
+    Column(modifier.liquidGlass(haze, RoundedCornerShape(28.dp), floating = true, sheen = false).padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SymbolSample(e.span, Modifier.size(width = 76.dp, height = 48.dp))
             Column(Modifier.weight(1f).padding(start = 16.dp)) {
@@ -430,7 +459,7 @@ private fun ChartGuide(chart: Chart, wide: Boolean, open: Boolean, onToggle: () 
             FingerMap(chart)
             if (chart.intro.isNotEmpty()) Column(
                 Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 14.dp, vertical = 12.dp),
+                    .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.6f)).padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("From the chart", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -473,7 +502,7 @@ private fun ChartGuide(chart: Chart, wide: Boolean, open: Boolean, onToggle: () 
     }
     // The toggle lives in the chip row; this is only the body, shown while the Guide chip is on.
     androidx.compose.animation.AnimatedVisibility(open, modifier) {
-    Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).glassCard(RoundedCornerShape(24.dp), false).clip(RoundedCornerShape(24.dp))) {
         run {
             val body = Modifier.padding(20.dp)
             if (wide && chart.intro.isNotEmpty()) {

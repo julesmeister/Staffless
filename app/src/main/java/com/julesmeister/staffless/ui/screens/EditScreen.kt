@@ -2,31 +2,40 @@ package com.julesmeister.staffless.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -38,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -52,9 +62,12 @@ import com.julesmeister.staffless.ui.chart.BarView
 import com.julesmeister.staffless.ui.chart.MelodyBanner
 import kotlinx.coroutines.launch
 
+private val FieldShape = RoundedCornerShape(14.dp)
+
 /**
  * Paste or edit a chart. On wide screens the live preview sits beside the text, so mistakes
- * from the other AI show up while you fix them.
+ * from the other AI show up while you fix them. Flat Material 3: filled fields with no
+ * outline or underline, tonal buttons, and the status in a soft card.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,6 +78,7 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val chart = remember(source) { ChartParser.parse(source) }
+    val canSave = chart.bars.isNotEmpty()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -72,6 +86,9 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
             TopAppBar(
                 title = { Text(if (existing == null) "Import chart" else "Edit chart", style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                actions = {
+                    TextButton({ onSave(title, source) }, enabled = canSave, modifier = Modifier.padding(end = 8.dp)) { Text("Save") }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
@@ -79,49 +96,53 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
         BoxWithConstraints(Modifier.padding(inner).imePadding().fillMaxSize()) {
             val wide = maxWidth >= 840.dp
             val form: @Composable (Modifier) -> Unit = { m ->
-                Column(m.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(m.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         "Paste the text chart the other AI made from your sheet photo.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
-                    OutlinedTextField(
-                        source, { source = it },
+                    SoftField(title, { title = it }, "Title", Modifier.fillMaxWidth(), singleLine = true)
+                    SoftField(
+                        source, { source = it }, "Chart text",
                         Modifier.fillMaxWidth().heightIn(min = if (wide) 420.dp else 260.dp),
-                        label = { Text("Chart text") },
                         textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton({
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Tonal("Paste") {
                             scope.launch {
                                 clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }
                                     ?.getItemAt(0)?.coerceToText(context)?.toString()?.let { source = it }
                             }
-                        }) { Text("Paste") }
-                        OutlinedButton({ title = title.ifBlank { "Example chart" }; source = Samples.exampleSource }) { Text("Example") }
-                        if (source.isNotEmpty()) OutlinedButton({ source = "" }) { Text("Clear") }
+                        }
+                        Tonal("Example") { title = title.ifBlank { "Example chart" }; source = Samples.exampleSource }
+                        if (source.isNotEmpty()) Tonal("Clear") { source = "" }
                     }
                     Status(source, chart)
                     MelodyBanner(chart.melodyIssues, Modifier.fillMaxWidth())
                     if (!wide && chart.bars.isNotEmpty()) {
-                        Text("Preview", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text("Preview", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         chart.bars.take(4).forEach { BarView(it, chart.beats) }
                     }
-                    Button({ onSave(title, source) }, Modifier.fillMaxWidth().padding(bottom = 24.dp), enabled = chart.bars.isNotEmpty()) {
-                        Text("Save and view")
-                    }
+                    Button(
+                        { onSave(title, source) },
+                        Modifier.fillMaxWidth().height(52.dp),
+                        enabled = canSave,
+                        shape = FieldShape,
+                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                    ) { Text("Save and view", style = MaterialTheme.typography.titleSmall) }
+                    Spacer(Modifier.height(16.dp))
                 }
             }
             if (wide) {
                 Row(Modifier.fillMaxSize()) {
                     form(Modifier.weight(1f).widthIn(max = 640.dp).fillMaxHeight())
                     LazyColumn(
-                        Modifier.weight(1f).fillMaxHeight().padding(end = 20.dp, top = 8.dp)
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.large)
+                        Modifier.weight(1f).fillMaxHeight().padding(end = 20.dp, top = 8.dp, bottom = 16.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(20.dp))
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        item { Text("Live preview", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
+                        item { Text("Live preview", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
                         if (chart.bars.isEmpty()) item {
                             Text("Bars appear here as you paste.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -135,18 +156,65 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
     }
 }
 
+/** A filled text field with no outline and no underline: a soft rounded surface. */
+@Composable
+private fun SoftField(
+    value: String,
+    onChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier,
+    singleLine: Boolean = false,
+    textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
+) {
+    val fill = MaterialTheme.colorScheme.surfaceContainer
+    TextField(
+        value, onChange, modifier,
+        label = { Text(label) },
+        singleLine = singleLine,
+        textStyle = textStyle,
+        shape = FieldShape,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = fill,
+            disabledContainerColor = fill,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+            errorIndicatorColor = Color.Transparent,
+        ),
+    )
+}
+
+@Composable
+private fun Tonal(text: String, onClick: () -> Unit) {
+    FilledTonalButton(
+        onClick,
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) { Text(text) }
+}
+
 @Composable
 private fun Status(source: String, chart: Chart) {
     val bars = chart.bars.size
     val n = chart.warnings.size
-    val status = when {
-        source.isBlank() -> "Waiting for a chart."
-        bars == 0 -> "No bars found yet. Each bar line starts with its number, or P for a pickup."
-        else -> "Found $bars bar${if (bars == 1) "" else "s"} in ${chart.beats} beats" +
-            if (n == 0) ". Every bar adds up." else ", with $n thing${if (n == 1) "" else "s"} to check."
+    val (status, dot) = when {
+        source.isBlank() -> "Waiting for a chart." to MaterialTheme.colorScheme.outline
+        bars == 0 -> "No bars found yet. Each bar line starts with its number, or P for a pickup." to MaterialTheme.colorScheme.error
+        n == 0 -> "Found $bars bar${if (bars == 1) "" else "s"} in ${chart.beats} beats. Every bar adds up." to Color(0xFF3E9B6E)
+        else -> "Found $bars bar${if (bars == 1) "" else "s"} in ${chart.beats} beats, with $n thing${if (n == 1) "" else "s"} to check." to Color(0xFFD08A2E)
     }
-    Text(status, style = MaterialTheme.typography.bodyMedium)
-    chart.warnings.take(6).forEach {
-        Text("• $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, FieldShape).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(10.dp).background(dot, CircleShape))
+            Spacer(Modifier.size(10.dp))
+            Text(status, style = MaterialTheme.typography.bodyMedium)
+        }
+        chart.warnings.take(6).forEach {
+            Text(it, Modifier.padding(start = 20.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }

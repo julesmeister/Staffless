@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.font.FontWeight
+import com.julesmeister.staffless.ui.glass.glassSheen
 
 /** How big the whole app draws. Smaller fits more bars on screen. */
 enum class UiSize(val label: String, val factor: Float) {
@@ -60,13 +61,22 @@ fun SizeButton() {
 @Composable
 fun AppMenu(expanded: Boolean, onDismiss: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    val base = if (dark) MaterialTheme.colorScheme.surfaceContainerHighest else androidx.compose.ui.graphics.Color.White
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
+    // Frosted glass: white (so text keeps full contrast), a bright top sheen, a faint tint toward the bottom.
+    // Menus open in their own window, so there is nothing to blur behind them; the sheen carries the look.
+    val frost = androidx.compose.ui.graphics.Brush.verticalGradient(
+        listOf(base, androidx.compose.ui.graphics.lerp(base, MaterialTheme.colorScheme.surfaceContainer, if (dark) 0.3f else 0.55f)),
+    )
     DropdownMenu(
         expanded, onDismiss,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-        containerColor = if (dark) MaterialTheme.colorScheme.surfaceContainerHighest else androidx.compose.ui.graphics.Color.White,
-        shadowElevation = 8.dp,
+        shape = shape,
+        containerColor = base,
+        shadowElevation = 12.dp,
         tonalElevation = 0.dp,
-        modifier = androidx.compose.ui.Modifier.padding(horizontal = 6.dp).widthIn(min = 168.dp),
+        modifier = androidx.compose.ui.Modifier.background(frost)
+            .glassSheen(shape)
+            .padding(horizontal = 6.dp).widthIn(min = 168.dp),
         content = content,
     )
 }

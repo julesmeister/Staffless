@@ -61,6 +61,7 @@ import com.julesmeister.staffless.data.Sheet
 import com.julesmeister.staffless.ui.chart.BarView
 import com.julesmeister.staffless.ui.glass.liquidGlass
 import com.julesmeister.staffless.ui.glass.glassCard
+import com.julesmeister.staffless.ui.glass.glassSheen
 import com.julesmeister.staffless.ui.theme.Wordmark
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -329,9 +330,12 @@ private fun GlassFabMenu(
                 FabAction(haze, "Write by hand", null) { open = false; onWrite() }
             }
         }
+        // Clear frosted glass with the accent on the glyph: a tinted ball read as plastic, not glass.
+        val fab = androidx.compose.foundation.shape.CircleShape
         Box(
             Modifier.size(60.dp)
-                .liquidGlass(haze, floating = true)
+                .liquidGlass(haze, androidx.compose.foundation.shape.RoundedCornerShape(50), carriesText = false, floating = true)
+                .clip(fab)
                 .clickable(role = Role.Button, onClickLabel = if (open) "Close menu" else "Add a chart") { open = !open },
             contentAlignment = Alignment.Center,
         ) {
@@ -348,6 +352,7 @@ private fun GlassFabMenu(
 private fun FabAction(haze: dev.chrisbanes.haze.HazeState, title: String, hint: String?, onClick: () -> Unit) {
     Column(
         Modifier.liquidGlass(haze, androidx.compose.foundation.shape.RoundedCornerShape(22.dp), floating = true)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.End,

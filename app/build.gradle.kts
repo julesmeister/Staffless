@@ -45,6 +45,8 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.haze)
     implementation(libs.haze.glass)
+    // Plain background blur, which works on Android 12 (the glass refraction above needs 13).
+    implementation(libs.haze.blur)
     // Applies Compose's bundled baseline profiles on sideloaded installs, so screens start precompiled.
     implementation(libs.androidx.profileinstaller)
 
