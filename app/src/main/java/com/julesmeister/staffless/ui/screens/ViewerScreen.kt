@@ -1,0 +1,392 @@
+package com.julesmeister.staffless.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.julesmeister.staffless.chart.Chart
+import com.julesmeister.staffless.chart.ChartParser
+import com.julesmeister.staffless.chart.Explanation
+import com.julesmeister.staffless.chart.Kind
+import com.julesmeister.staffless.chart.PNote
+import com.julesmeister.staffless.chart.Span
+import com.julesmeister.staffless.data.Sheet
+import com.julesmeister.staffless.ui.chart.BarLabelWidth
+import com.julesmeister.staffless.ui.chart.BarView
+import com.julesmeister.staffless.ui.chart.BowGlyph
+import com.julesmeister.staffless.ui.chart.FermataGlyph
+import com.julesmeister.staffless.ui.chart.NotePill
+import com.julesmeister.staffless.ui.chart.SlurGlyph
+import com.julesmeister.staffless.ui.chart.MelodyBanner
+import com.julesmeister.staffless.ui.glass.liquidGlass
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+
+/** Gap between bars that share a line. */
+private val BarGap = 18.dp
+
+/**
+ * How many bars fit on one line: 1 on phones, 2 on tablets in portrait, 4 on wide landscape.
+ * Always 1, 2 or 4 so the four-bar phrases of the source stay lined up.
+ */
+fun barsPerLine(usable: Dp): Int = when {
+    usable >= 1240.dp -> 4
+    // Landscape with the library open: three bars fit comfortably, more on smaller sizes.
+    usable >= 900.dp -> 3
+    usable >= 560.dp -> 2
+    else -> 1
+}
+
+@Composable
+fun ViewerScreen(
+    sheet: Sheet,
+    onBack: (() -> Unit)?,
+    onEdit: () -> Unit,
+    /** Tablet landscape only: shows or hides the library beside the chart. */
+    sidebarOpen: Boolean = true,
+    onToggleSidebar: (() -> Unit)? = null,
+) {
+    val chart = remember(sheet.source) { ChartParser.parse(sheet.source) }
+    var showBow by rememberSaveable { mutableStateOf(true) }
+    var showSlurs by rememberSaveable { mutableStateOf(true) }
+    var showWarnings by rememberSaveable { mutableStateOf(false) }
+    var explained by remember { mutableStateOf<Explanation?>(null) }
+    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("staffless", android.content.Context.MODE_PRIVATE)
+    var guideOpen by remember { mutableStateOf(prefs.getBoolean("guideOpen", true)) }
+    androidx.activity.compose.BackHandler(enabled = explained != null) { explained = null }
+    val haze = rememberHazeState()
+    // Fixed chrome height (status bar + 8 + toolbar 56 + 8 + ruler 30), so content never starts under
+    // the glass, even right after a rotation.
+    val chromeH = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 102.dp
+    val bg = MaterialTheme.colorScheme.background
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(bg)) {
+        val usable = minOf(maxWidth, 1400.dp) - 32.dp
+        val perLine = barsPerLine(usable)
+        val contentWidth = if (perLine == 1) minOf(usable, 720.dp) else usable
+        val lines = remember(chart, perLine) { chart.bars.chunked(perLine) }
+
+        LazyColumn(
+            // The chart is the haze source, so it must be opaque.
+            Modifier.fillMaxSize().background(bg).hazeSource(haze),
+            // Extra room at the bottom so the explanation card never hides the last bars.
+            contentPadding = PaddingValues(top = chromeH + 12.dp, bottom = bottomInset + 220.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            item {
+                Row(Modifier.width(contentWidth).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Borderless: an off chip is a quiet fill, an on chip a tinted one.
+                    val chipColors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    )
+                    val noBorder = androidx.compose.material3.FilterChipDefaults.filterChipBorder(
+                        enabled = true, selected = false, borderColor = androidx.compose.ui.graphics.Color.Transparent,
+                        selectedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                    )
+                    FilterChip(
+                        guideOpen, { guideOpen = !guideOpen; prefs.edit().putBoolean("guideOpen", guideOpen).apply() },
+                        label = { Text("Guide") }, colors = chipColors, border = noBorder,
+                        trailingIcon = {
+                            Icon(
+                                Icons.Default.KeyboardArrowDown, if (guideOpen) "Hide guide" else "Show guide",
+                                Modifier.size(18.dp).rotate(if (guideOpen) 180f else 0f),
+                            )
+                        },
+                    )
+                    FilterChip(showBow, { showBow = !showBow }, label = { Text("Bow marks") }, colors = chipColors, border = noBorder)
+                    FilterChip(showSlurs, { showSlurs = !showSlurs }, label = { Text("Slurs") }, colors = chipColors, border = noBorder)
+                }
+            }
+            item {
+                ChartGuide(
+                    chart, wide = contentWidth >= 640.dp, open = guideOpen, onToggle = {},
+                    modifier = Modifier.width(contentWidth).padding(bottom = 8.dp),
+                )
+            }
+            if (chart.melodyIssues.isNotEmpty()) item { MelodyBanner(chart.melodyIssues, Modifier.width(contentWidth).padding(bottom = 12.dp)) }
+            if (chart.warnings.isNotEmpty()) item {
+                Column(
+                    Modifier.width(contentWidth).padding(bottom = 12.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.medium)
+                        .clickable { showWarnings = !showWarnings }
+                        .padding(14.dp),
+                ) {
+                    val n = chart.warnings.size
+                    Text(
+                        (if (showWarnings) "Hide" else "Show") + " $n thing${if (n == 1) "" else "s"} to double-check",
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    if (showWarnings) chart.warnings.forEach {
+                        Text("• $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+            }
+            itemsIndexed(lines) { i, line ->
+                // Extra air at each four-bar phrase, like the blank line in the source text.
+                val gap = if (i > 0 && (i * perLine) % (if (perLine == 3) 12 else 4) == 0) 18.dp else 6.dp
+                Column(Modifier.width(contentWidth).padding(top = gap)) {
+                    line.flatMap { it.before }.forEach {
+                        Text(
+                            it, style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
+                            color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = BarLabelWidth, bottom = 2.dp),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(BarGap)) {
+                        line.forEach { BarView(it, chart.beats, Modifier.weight(1f), showBow = showBow, showSlurs = showSlurs, onExplain = { e -> explained = e }) }
+                        repeat(perLine - line.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+
+        // Floating glass chrome: toolbar plus a beat ruler that lines up with the bar columns.
+        Column(
+            Modifier.align(Alignment.TopCenter)
+                .statusBarsPadding().padding(top = 8.dp)
+                .width(contentWidth),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().height(56.dp).liquidGlass(haze).padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                when {
+                    onBack != null -> IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                    onToggleSidebar != null -> IconButton(onToggleSidebar) {
+                        Icon(Icons.Default.Menu, if (sidebarOpen) "Hide library" else "Show library")
+                    }
+                    else -> Spacer(Modifier.width(14.dp))
+                }
+                Text(
+                    sheet.title, Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge, maxLines = 1,
+                )
+                com.julesmeister.staffless.ui.SizeButton()
+                IconButton(onEdit) { Icon(Icons.Default.Edit, "Edit chart text") }
+            }
+            Row(
+                Modifier.fillMaxWidth().height(30.dp).liquidGlass(haze, RoundedCornerShape(15.dp)),
+                horizontalArrangement = Arrangement.spacedBy(BarGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                repeat(perLine) {
+                    Row(Modifier.weight(1f)) {
+                        Spacer(Modifier.width(BarLabelWidth))
+                        for (b in 1..chart.beats) {
+                            Text(
+                                b.toString(), Modifier.weight(1f), textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Explanation card: glass, floating over the chart, so the tapped bar stays in view above it.
+        androidx.compose.animation.AnimatedVisibility(
+            visible = explained != null,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
+            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it / 3 },
+            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { it / 3 },
+        ) {
+            val last = remember { mutableStateOf<Explanation?>(null) }
+            explained?.let { last.value = it }
+            last.value?.let { e -> ExplainCard(e, haze, Modifier.width(minOf(contentWidth, 560.dp))) { explained = null } }
+        }
+    }
+}
+
+/** The tapped symbol: its own pill, a title and summary, then short labelled facts. */
+@Composable
+private fun ExplainCard(e: Explanation, haze: dev.chrisbanes.haze.HazeState, modifier: Modifier, onClose: () -> Unit) {
+    Column(modifier.liquidGlass(haze, RoundedCornerShape(28.dp), floating = true).padding(20.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SymbolSample(e.span, Modifier.size(width = 76.dp, height = 48.dp))
+            Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                Text(e.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+                Text(e.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClose) { Icon(Icons.Default.Close, "Close") }
+        }
+        if (e.facts.isNotEmpty()) {
+            Column(Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                e.facts.forEach { f ->
+                    Row {
+                        Text(
+                            f.label, Modifier.width(96.dp),
+                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(f.value, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** What the chart shows for [span], drawn the same way, for cards and the key. */
+@Composable
+private fun SymbolSample(span: Span?, modifier: Modifier) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    when (span?.kind) {
+        Kind.NOTE -> NotePill(span, modifier)
+        Kind.FERMATA -> Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) { FermataGlyph(ink, 22.dp) }
+        Kind.REST -> Box(modifier, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(width = 16.dp, height = 5.dp).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(50)))
+        }
+        else -> Box(modifier.background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
+            Text("P", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+    }
+}
+
+/**
+ * The card above the chart: the AI's finger notes for this piece, and a key that uses the
+ * chart's own pills and marks. Side by side on wide screens, stacked on phones.
+ */
+@Composable
+private fun ChartGuide(chart: Chart, wide: Boolean, open: Boolean, onToggle: () -> Unit, modifier: Modifier) {
+    val section: @Composable (String, Modifier, @Composable () -> Unit) -> Unit = { title, m, body ->
+        Column(m, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+            body()
+        }
+    }
+    val notes: @Composable (Modifier) -> Unit = { m ->
+        section("Finger notes", m) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Same two-column rows as "How to read": a label or pill on the left, the note on the right.
+                chart.intro.forEach { line ->
+                    val n = introNote(line)
+                    KeyRow(
+                        {
+                            when {
+                                n.note != null -> NotePill(Span(Kind.NOTE, 1f, n.note), Modifier.size(width = if (n.note.shift != null) 76.dp else 56.dp, height = 40.dp))
+                                n.label != null -> Text(
+                                    n.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    modifier = Modifier.background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(50))
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                                else -> Box(Modifier.padding(start = 6.dp).size(6.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)))
+                            }
+                        },
+                        n.text,
+                    )
+                }
+            }
+        }
+    }
+    val key: @Composable (Modifier) -> Unit = { m ->
+        section("How to read", m) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf('G', 'D', 'A', 'E').forEach { c ->
+                        NotePill(Span(Kind.NOTE, 1f, PNote(c, 1, null)), Modifier.size(width = 56.dp, height = 40.dp))
+                    }
+                }
+                KeyRow({ NotePill(Span(Kind.NOTE, 1f, PNote('A', 0, null)), Modifier.size(width = 56.dp, height = 40.dp)) }, "Light pill: open string, no finger")
+                KeyRow({ NotePill(Span(Kind.NOTE, 1f, PNote('A', 2, 'L')), Modifier.size(width = 76.dp, height = 40.dp)) }, "L or H: low or high finger")
+                KeyRow({ Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { BowGlyph(true, MaterialTheme.colorScheme.onSurface); BowGlyph(false, MaterialTheme.colorScheme.onSurface) } }, "Bow down, bow up")
+                KeyRow({ SlurGlyph(MaterialTheme.colorScheme.primary) }, "Bracket: play in one bow")
+                Text(
+                    "Longer pills last longer. Tap any note or mark for details.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+    // The toggle lives in the chip row; this is only the body, shown while the Guide chip is on.
+    androidx.compose.animation.AnimatedVisibility(open, modifier) {
+    Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer)) {
+        run {
+            val body = Modifier.padding(20.dp)
+            if (wide && chart.intro.isNotEmpty()) {
+                Row(body, horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                    notes(Modifier.weight(1f)); key(Modifier.weight(1f))
+                }
+            } else {
+                Column(body, verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                    if (chart.intro.isNotEmpty()) notes(Modifier)
+                    key(Modifier)
+                }
+            }
+        }
+    }
+}
+}
+
+private data class IntroNote(val label: String?, val note: PNote?, val text: String)
+
+/**
+ * Splits one of the AI's finger notes into a left-hand cue and its text:
+ * "Fingers: 1 and 2 are low" -> label "Fingers"; "A2 is high in bar 2" -> an A2 pill and "High in bar 2".
+ */
+private fun introNote(line: String): IntroNote {
+    val t = line.trim().removePrefix("-").removePrefix("•").trim()
+    Regex("""^([GDAE])([0-4])([LH])?\b[\s:,-]*(?:is |are )?(.*)$""").find(t)?.let { m ->
+        val rest = m.groupValues[4].replaceFirstChar { it.uppercase() }
+        return IntroNote(null, PNote(m.groupValues[1][0], m.groupValues[2].toInt(), m.groupValues[3].firstOrNull()), rest.ifBlank { t })
+    }
+    Regex("""^([^:]{1,14}):\s*(.+)$""").find(t)?.let { m ->
+        return IntroNote(m.groupValues[1].trim(), null, m.groupValues[2].replaceFirstChar { it.uppercase() })
+    }
+    return IntroNote(null, null, t)
+}
+
+@Composable
+private fun KeyRow(sample: @Composable () -> Unit, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(92.dp), contentAlignment = Alignment.CenterStart) { sample() }
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+    }
+}

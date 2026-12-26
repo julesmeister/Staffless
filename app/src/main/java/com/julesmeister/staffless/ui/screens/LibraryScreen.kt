@@ -1,0 +1,376 @@
+package com.julesmeister.staffless.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.julesmeister.staffless.chart.ChartParser
+import com.julesmeister.staffless.chart.Part
+import com.julesmeister.staffless.data.Sheet
+import com.julesmeister.staffless.ui.chart.BarView
+import com.julesmeister.staffless.ui.glass.liquidGlass
+import com.julesmeister.staffless.ui.theme.Wordmark
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+
+/**
+ * The sheet library. On phones and tablets in portrait it fills the screen as a grid; on wide
+ * landscape it is the narrow list pane ([pane] = true) beside the open chart, with [selectedId] marked.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun LibraryScreen(
+    sheets: List<Sheet>,
+    onOpen: (String) -> Unit,
+    onImport: () -> Unit,
+    onCopyPrompt: (Part) -> Unit,
+    onPasteChart: () -> Unit,
+    onDelete: (String) -> Unit,
+    pane: Boolean = false,
+    selectedId: String? = null,
+) {
+    var toDelete by remember { mutableStateOf<Sheet?>(null) }
+    var choosingPart by remember { mutableStateOf(false) }
+    val haze = rememberHazeState()
+    val bg = MaterialTheme.colorScheme.background
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    val scroll = if (pane) androidx.compose.material3.TopAppBarDefaults.pinnedScrollBehavior()
+        else androidx.compose.material3.TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val barColors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+        containerColor = bg, scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+    )
+    val title: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StringBeads(Modifier.padding(end = 14.dp))
+            Text("Staffless", modifier = Modifier.semantics { heading() })
+        }
+    }
+    androidx.compose.material3.Scaffold(
+        modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
+        containerColor = bg,
+        topBar = {
+            if (pane) androidx.compose.material3.TopAppBar(title, actions = { com.julesmeister.staffless.ui.SizeButton() }, colors = barColors, scrollBehavior = scroll)
+            else androidx.compose.material3.LargeTopAppBar(title, actions = { com.julesmeister.staffless.ui.SizeButton() }, colors = barColors, scrollBehavior = scroll)
+        },
+    ) { inner ->
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = if (pane) GridCells.Fixed(1) else GridCells.Adaptive(300.dp),
+            modifier = Modifier.fillMaxSize().background(bg).hazeSource(haze),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = inner.calculateTopPadding() + 4.dp, bottom = bottom + 104.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Text(
+                    when (sheets.size) { 0 -> "No charts yet"; 1 -> "1 chart"; else -> "${sheets.size} charts" },
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+            }
+            items(sheets, key = { it.id }) { sheet ->
+                SheetCard(sheet, selected = sheet.id == selectedId, onOpen = { onOpen(sheet.id) }, onDelete = { toDelete = sheet })
+            }
+            // While the library is small, show how a chart gets in.
+            if (sheets.size <= 3 && !pane) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    HowItWorks(onCopy = { choosingPart = true }, onPaste = onPasteChart, modifier = Modifier.padding(top = 12.dp))
+                }
+            }
+        }
+
+        GlassFabMenu(
+            haze = haze,
+            onCopyPrompt = { choosingPart = true },
+            onPasteChart = onPasteChart,
+            onWrite = { onImport() },
+            modifier = Modifier.align(if (pane) Alignment.BottomCenter else Alignment.BottomEnd)
+                .navigationBarsPadding().padding(20.dp),
+        )
+    }
+    }
+
+    if (choosingPart) PartDialog(onDismiss = { choosingPart = false }, onCopy = { choosingPart = false; onCopyPrompt(it) })
+
+    toDelete?.let { s ->
+        AlertDialog(
+            onDismissRequest = { toDelete = null },
+        containerColor = com.julesmeister.staffless.ui.dialogColor(),
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(24.dp),
+            title = { Text("Delete \"${s.title}\"?") },
+            text = { Text("The chart text will be removed from this device.") },
+            confirmButton = { TextButton({ onDelete(s.id); toDelete = null }) { Text("Delete") } },
+            dismissButton = { TextButton({ toDelete = null }) { Text("Keep it") } },
+        )
+    }
+}
+
+@Composable
+private fun SheetCard(sheet: Sheet, selected: Boolean, onOpen: () -> Unit, onDelete: () -> Unit) {
+    val chart = remember(sheet.source) { ChartParser.parse(sheet.source) }
+    var menu by remember { mutableStateOf(false) }
+    val cs = MaterialTheme.colorScheme
+    androidx.compose.material3.Card(
+        onClick = onOpen,
+        // Slight corners only; selection is just a deeper fill.
+        shape = RoundedCornerShape(8.dp),
+        colors = androidx.compose.material3.CardDefaults.cardColors(
+            containerColor = if (selected) cs.surfaceContainerHighest else cs.surfaceContainerLow,
+            contentColor = cs.onSurface,
+        ),
+        modifier = Modifier.semantics { this.selected = selected },
+    ) {
+        val bars = chart.bars.count { !it.pickup }
+        val now = System.currentTimeMillis()
+        val edited = if (now - sheet.updatedAt < 60_000) "just now"
+            else android.text.format.DateUtils.getRelativeTimeSpanString(sheet.updatedAt, now, android.text.format.DateUtils.MINUTE_IN_MILLIS)
+        val issues = chart.warnings.size + chart.melodyIssues.size
+        Column(
+            Modifier.fillMaxWidth()
+                .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 14.dp),
+        ) {
+            // Title row: name on the left, the menu lined up with it.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    sheet.title, Modifier.weight(1f).padding(top = 6.dp),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                Box {
+                    IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More for ${sheet.title}", tint = cs.onSurfaceVariant) }
+                    com.julesmeister.staffless.ui.AppMenu(menu, { menu = false }) {
+                        com.julesmeister.staffless.ui.AppMenuItem("Delete", { menu = false; onDelete() }, icon = Icons.Default.Delete, destructive = true)
+                    }
+                }
+            }
+            // Details line: facts on the left, when it was edited on the right.
+            Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "$bars bar${if (bars == 1) "" else "s"} · ${chart.beats}/4",
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 1,
+                )
+                Text(edited.toString(), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 1)
+            }
+            if (issues > 0) Text(
+                "$issues thing${if (issues == 1) "" else "s"} to check",
+                Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelLarge, color = cs.error,
+            )
+            // The whole tune at a glance: one stripe per note, coloured by string, as long as it lasts.
+            MelodyRibbon(chart, Modifier.padding(top = 12.dp, end = 12.dp))
+        }
+    }
+}
+
+/**
+ * The FAB: a glass button that opens into the three ways a chart gets in.
+ * 1. Copy the prompt for the AI that reads the sheet photo. 2. Paste that AI's answer. 3. Type it by hand.
+ */
+@Composable
+private fun GlassFabMenu(
+    haze: dev.chrisbanes.haze.HazeState,
+    onCopyPrompt: () -> Unit,
+    onPasteChart: () -> Unit,
+    onWrite: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 45f else 0f, label = "fab-turn")
+    Column(modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = open,
+            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(expandFrom = Alignment.Bottom),
+            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(shrinkTowards = Alignment.Bottom),
+        ) {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                FabAction(haze, "Copy AI prompt", "Step 1: give it to the AI with your sheet photo") { open = false; onCopyPrompt() }
+                FabAction(haze, "Paste chart", "Step 2: paste the AI's answer here") { open = false; onPasteChart() }
+                FabAction(haze, "Write by hand", null) { open = false; onWrite() }
+            }
+        }
+        Box(
+            Modifier.size(60.dp)
+                .liquidGlass(haze, floating = true)
+                .clickable(role = Role.Button, onClickLabel = if (open) "Close menu" else "Add a chart") { open = !open },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Default.Add, if (open) "Close menu" else "Add a chart",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(28.dp).rotate(turn),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FabAction(haze: dev.chrisbanes.haze.HazeState, title: String, hint: String?, onClick: () -> Unit) {
+    Column(
+        Modifier.liquidGlass(haze, androidx.compose.foundation.shape.RoundedCornerShape(22.dp), floating = true)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.End,
+    ) {
+        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+        if (hint != null) Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Asks what to capture before copying the prompt. Melody is preselected: it's what this app is for. */
+@Composable
+private fun PartDialog(onDismiss: () -> Unit, onCopy: (Part) -> Unit) {
+    var part by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Part.Melody) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("What should the AI capture?") },
+        containerColor = com.julesmeister.staffless.ui.dialogColor(),
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(24.dp),
+        text = {
+            Column(Modifier.selectableGroup()) {
+                Part.entries.forEach { p ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (p == part) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                            .selectable(selected = p == part, role = Role.RadioButton) { part = p }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = p == part, onClick = null)
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(p.label, style = MaterialTheme.typography.titleMedium)
+                            Text(p.hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ onCopy(part) }) { Text("Copy prompt") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Four beads in the string colours, low to high: the app's mark. */
+@Composable
+private fun StringBeads(modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        "GDAE".forEach { c ->
+            Box(Modifier.size(12.dp).background(com.julesmeister.staffless.ui.chart.stringColor(c), androidx.compose.foundation.shape.CircleShape))
+        }
+    }
+}
+
+@Composable
+private fun MelodyRibbon(chart: com.julesmeister.staffless.chart.Chart, modifier: Modifier = Modifier) {
+    // Leading silence (the empty start of a pickup) would just indent the ribbon, so drop it.
+    val spans = remember(chart) { chart.bars.flatMap { it.spans }.dropWhile { it.kind == com.julesmeister.staffless.chart.Kind.GAP } }
+    val rest = MaterialTheme.colorScheme.outlineVariant
+    androidx.compose.foundation.Canvas(
+        modifier.fillMaxWidth().height(6.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+            .semantics { contentDescription = "Melody overview" },
+    ) {
+        val total = spans.sumOf { it.len.toDouble() }.toFloat().coerceAtLeast(0.01f)
+        val gap = 1.5.dp.toPx()
+        var x = 0f
+        spans.forEach { s ->
+            val w = size.width * s.len / total
+            val c = when {
+                s.kind == com.julesmeister.staffless.chart.Kind.NOTE && s.note != null -> com.julesmeister.staffless.ui.chart.stringColor(s.note.string)
+                s.kind == com.julesmeister.staffless.chart.Kind.GAP -> androidx.compose.ui.graphics.Color.Transparent
+                else -> rest
+            }
+            // A held note carried across a barline reads as one stripe.
+            val g = if (s.contToNext) 0f else gap
+            if (w - g > 0f) drawRect(c, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Size(w - g, size.height))
+            x += w
+        }
+    }
+}
+
+/** The three-step path from a sheet photo to a chart, with the two steps that happen in this app as buttons. */
+@Composable
+private fun HowItWorks(onCopy: () -> Unit, onPaste: () -> Unit, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        modifier.fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(cs.secondaryContainer.copy(alpha = 0.55f), cs.surfaceContainerLow)))
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Text("Add a chart", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+        Step(1, "Copy the prompt", "It tells the AI how to write a Staffless chart.", "Copy prompt", onCopy)
+        Step(2, "Give it to the AI with a photo of the sheet", "Any chat AI that reads images will do.", null, null)
+        Step(3, "Paste its answer here", "Staffless checks it and lays it out.", "Paste chart", onPaste)
+    }
+}
+
+@Composable
+private fun Step(n: Int, title: String, hint: String, action: String?, onClick: (() -> Unit)?) {
+    val cs = MaterialTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(36.dp).background(cs.secondary, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+            Text("$n", style = MaterialTheme.typography.titleMedium, color = cs.onSecondary)
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(hint, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+        }
+        if (action != null && onClick != null) {
+            androidx.compose.material3.FilledTonalButton(onClick) { Text(action) }
+        }
+    }
+}
