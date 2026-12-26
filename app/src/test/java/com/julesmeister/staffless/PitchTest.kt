@@ -1,5 +1,6 @@
 package com.julesmeister.staffless
 
+import com.julesmeister.staffless.audio.Adjust
 import com.julesmeister.staffless.audio.Pitch
 import com.julesmeister.staffless.audio.timeline
 import com.julesmeister.staffless.chart.ChartParser
@@ -25,6 +26,16 @@ class PitchTest {
     @Test fun nearestNoteAndCents() {
         assertEquals(69 to 0, Pitch.nearest(440.0))
         assertEquals(69 to 20, Pitch.nearest(445.1))
+    }
+
+    @Test fun tuningAdvice() {
+        val t = com.julesmeister.staffless.audio.Tuning
+        assertEquals(Adjust.IN_TUNE, t.advise(196.2, 'G').adjust)
+        assertEquals(Adjust.FINE_TUNER, t.advise(436.0, 'A').adjust) // ~16 cents low
+        assertEquals(Adjust.PEG, t.advise(420.0, 'A').adjust) // ~80 cents low
+        assertEquals(Adjust.WRONG_STRING, t.advise(659.3, 'G').adjust) // that's the E string
+        assertEquals('D', t.advise(290.0, null).string) // auto picks the nearest string
+        assertEquals(true, t.advise(290.0, null).low)
     }
 
     @Test fun detectorHearsViolinStrings() {

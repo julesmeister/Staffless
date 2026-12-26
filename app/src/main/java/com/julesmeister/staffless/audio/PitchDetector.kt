@@ -3,13 +3,14 @@ package com.julesmeister.staffless.audio
 import kotlin.math.sqrt
 
 /**
- * YIN pitch detection (de Cheveigné & Kawahara, 2002) tuned for a violin: 180 Hz (below G3) to 2 kHz.
+ * YIN pitch detection (de Cheveigné & Kawahara, 2002) tuned for a violin: 150 Hz (well below G3) to 2 kHz.
  * Returns the frequency in Hz, or null for silence or noise.
  */
 class PitchDetector(private val sampleRate: Int, private val size: Int = 4096) {
     private val diff = FloatArray(size / 2)
     private val minLag = sampleRate / 2000
-    private val maxLag = minOf(size / 2 - 1, sampleRate / 180)
+    // Down to 150 Hz so a badly flat G string still registers.
+    private val maxLag = minOf(size / 2 - 1, sampleRate / 150)
 
     fun detect(x: FloatArray): Double? {
         if (x.size < size) return null
