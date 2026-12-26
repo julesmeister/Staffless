@@ -115,12 +115,49 @@ fun TunerSheet(onDismiss: () -> Unit) {
     val advice = hz?.let { Tuning.advise(it, chosen) }
     val target = advice?.string ?: chosen ?: 'A'
 
+    // Frosted like the sidebar. Where the device can blur across windows (Android 12+ with blur on),
+    // the chart behind the sheet is blurred and the sheet lets it glow through; otherwise the sheet
+    // is a solid frosted white.
+    val blurBehind = remember {
+        android.os.Build.VERSION.SDK_INT >= 31 &&
+            context.getSystemService(android.view.WindowManager::class.java)?.isCrossWindowBlurEnabled == true
+    }
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val dark = MaterialTheme.colorScheme.background.let { (it.red + it.green + it.blue) / 3f < 0.5f }
+    val base = dialogColor()
+    val frost = if (blurBehind) {
+        Brush.verticalGradient(listOf(base.copy(alpha = if (dark) 0.78f else 0.82f), base.copy(alpha = if (dark) 0.68f else 0.7f)))
+    } else {
+        Brush.verticalGradient(listOf(base, lerp(base, MaterialTheme.colorScheme.surfaceContainer, if (dark) 0.3f else 0.5f)))
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = dialogColor(),
+        shape = sheetShape,
+        containerColor = Color.Transparent,
+        scrimColor = Color.Black.copy(alpha = if (blurBehind) 0.12f else 0.32f),
         tonalElevation = 0.dp,
+        dragHandle = null,
     ) {
+      Column(Modifier.fillMaxWidth().background(frost, sheetShape), horizontalAlignment = Alignment.CenterHorizontally) {
+        // Our own handle, so the frost covers the whole sheet from its top edge.
+        Box(
+            Modifier.padding(top = 14.dp, bottom = 10.dp).size(width = 36.dp, height = 4.dp)
+                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(50))
+        )
+        if (blurBehind) {
+            val view = androidx.compose.ui.platform.LocalView.current
+            DisposableEffect(view) {
+                var v: android.view.ViewParent? = view.parent
+                while (v != null && v !is androidx.compose.ui.window.DialogWindowProvider) v = v.parent
+                (v as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
+                    w.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    w.attributes = w.attributes.apply { blurBehindRadius = 60 }
+                }
+                onDispose {}
+            }
+        }
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -191,6 +228,7 @@ fun TunerSheet(onDismiss: () -> Unit) {
                 }
             }
         }
+      }
     }
 }
 
