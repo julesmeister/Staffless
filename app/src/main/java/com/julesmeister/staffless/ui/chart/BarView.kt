@@ -36,6 +36,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -73,8 +77,12 @@ fun BarView(
     compact: Boolean = false,
     /** When set, tapping a note or symbol explains it. */
     onExplain: ((Explanation) -> Unit)? = null,
+    /** One finger-number size shared by the whole chart (see [chartFingerSp]); null = fit this bar alone. */
+    fingerSp: Float? = null,
 ) {
-    val rowH = if (compact) 40.dp else 52.dp
+    val rowH = noteRowH(compact)
+    val metrics = rememberGlyphMetrics()
+    val density = LocalDensity.current
     val grid = MaterialTheme.colorScheme.outlineVariant
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
         Box(Modifier.width(if (compact) BarLabelWidthCompact else BarLabelWidth).height(rowH), contentAlignment = Alignment.CenterStart) {
@@ -99,7 +107,9 @@ fun BarView(
         BoxWithConstraints(Modifier.weight(1f)) {
         // Short notes get a minimum width so their letter and finger stay readable;
         // the space comes from the longer notes in the same bar.
-        val widths = remember(bar.spans, maxWidth, compact) { spanWidths(bar.spans, maxWidth, if (compact) 40.dp else 46.dp) }
+        val minW = remember(metrics, compact) { minNoteWidth(metrics, compact, density) }
+        val widths = remember(bar.spans, maxWidth, minW) { spanWidths(bar.spans, maxWidth, minW) }
+        val barSp = fingerSp ?: remember(widths, metrics) { barFingerSp(bar.spans, widths, metrics, compact, density) }
         Column(Modifier.fillMaxWidth()) {
             if (!compact) {
                 // Bow marks and slur brackets sit in their own lane above the notes.
@@ -147,7 +157,7 @@ fun BarView(
                 },
                 horizontalArrangement = Arrangement.spacedBy(0.dp),
             ) {
-                bar.spans.forEachIndexed { i, s -> SpanView(s, compact, Modifier.width(widths[i]), onExplain) }
+                bar.spans.forEachIndexed { i, s -> SpanView(s, compact, Modifier.width(widths[i]), onExplain, barSp) }
             }
         }
         }
@@ -178,7 +188,7 @@ internal fun spanWidths(spans: List<Span>, total: Dp, min: Dp): List<Dp> {
 }
 
 @Composable
-private fun SpanView(s: Span, compact: Boolean, modifier: Modifier, onExplain: ((Explanation) -> Unit)?) {
+private fun SpanView(s: Span, compact: Boolean, modifier: Modifier, onExplain: ((Explanation) -> Unit)?, fingerSp: Float?) {
     when (s.kind) {
         Kind.GAP -> Box(modifier.fillMaxHeight())
         Kind.REST -> Box(modifier.fillMaxHeight().padding(3.dp).explainOnTap(onExplain, RoundedCornerShape(18.dp)) { explain(s) }, contentAlignment = Alignment.Center) {
@@ -196,12 +206,12 @@ private fun SpanView(s: Span, compact: Boolean, modifier: Modifier, onExplain: (
                 contentAlignment = Alignment.Center,
             ) { FermataGlyph(MaterialTheme.colorScheme.onSurface, 22.dp) }
         }
-        Kind.NOTE -> NoteCapsule(s, s.note!!, compact, modifier.fillMaxHeight().padding(3.dp), onExplain)
+        Kind.NOTE -> NoteCapsule(s, s.note!!, compact, modifier.fillMaxHeight().padding(PillInset), onExplain, fingerSp)
     }
 }
 
 @Composable
-private fun NoteCapsule(s: Span, n: PNote, compact: Boolean, modifier: Modifier, onExplain: ((Explanation) -> Unit)?) {
+private fun NoteCapsule(s: Span, n: PNote, compact: Boolean, modifier: Modifier, onExplain: ((Explanation) -> Unit)?, fingerSp: Float? = null) {
     val tone = stringColor(n.string)
     val open = n.isOpen
     val page = MaterialTheme.colorScheme.background
@@ -230,56 +240,44 @@ private fun NoteCapsule(s: Span, n: PNote, compact: Boolean, modifier: Modifier,
             .explainOnTap(onExplain, shape) { explain(s) }
             .semantics(mergeDescendants = true) { contentDescription = desc },
     ) {
-        val w: Dp = maxWidth
-        // Wide pills read "A 2" on one line. Narrow ones (short notes like ¼ beat) stack the
-        // letter above the number, so the string letter never disappears.
-        val stacked = w < (if (compact) 28.dp else 32.dp)
-        // Medium-width pills keep one line but use the smaller type, so they don't crowd.
-        val snug = compact || w < 72.dp
-        val letterSize = when { stacked -> if (compact) 10.sp else 12.sp; snug -> 14.sp; else -> 18.sp }
-        val fingerSize = when { stacked -> if (compact) 16.sp else 20.sp; snug -> 20.sp; else -> 26.sp }
+        val metrics = rememberGlyphMetrics()
+        val density = LocalDensity.current
+        val fit = with(density) { fitPill(maxWidth.toPx(), maxHeight.toPx(), fingerSp, metrics, compact) }
+        val f = fit.fingerSp
+        val l = f * LetterRatio
         val letter: @Composable () -> Unit = {
             Text(
-                n.string.toString(), fontSize = letterSize, lineHeight = letterSize, fontWeight = FontWeight.Bold,
-                color = onFill.copy(alpha = 0.78f),
+                n.string.toString(), fontSize = l.sp, lineHeight = l.sp, fontWeight = FontWeight.Bold,
+                color = onFill.copy(alpha = 0.78f), maxLines = 1, softWrap = false,
             )
         }
         val finger: @Composable () -> Unit = {
+            // Low / high is a short line under / over the number: it costs no width, and "low sits low".
+            val line = onFill
             Text(
-                n.finger.toString(), fontSize = fingerSize, lineHeight = fingerSize,
-                fontWeight = FontWeight.Bold, color = onFill, textAlign = TextAlign.Center,
+                n.finger.toString(), fontSize = f.sp, lineHeight = f.sp, fontWeight = FontWeight.Bold,
+                color = onFill, textAlign = TextAlign.Center, maxLines = 1, softWrap = false,
+                modifier = Modifier.drawBehind {
+                    val shift = n.shift ?: return@drawBehind
+                    val half = size.width * 0.42f
+                    val t = maxOf(2.dp.toPx(), f.sp.toPx() * 0.09f)
+                    val y = if (shift == 'L') size.height * 0.98f else size.height * 0.04f
+                    drawLine(line, Offset(size.width / 2 - half, y), Offset(size.width / 2 + half, y), t, StrokeCap.Round)
+                },
             )
         }
-        val shift: @Composable () -> Unit = {
-            if (n.shift != null) Text(
-                n.shift.toString(), fontSize = if (stacked) 9.sp else 12.sp, lineHeight = if (stacked) 9.sp else 12.sp,
-                fontWeight = FontWeight.Bold, color = onFill,
-                modifier = Modifier.background(onFill.copy(alpha = 0.18f), RoundedCornerShape(50))
-                    .padding(horizontal = if (stacked) 3.dp else 5.dp, vertical = 1.dp),
-            )
-        }
-        if (stacked) {
+        if (fit.stacked) {
             Column(
-                Modifier.fillMaxSize().padding(horizontal = if (w < 28.dp) 0.dp else 3.dp, vertical = 4.dp),
+                Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-            ) {
-                letter(); finger()
-            }
+            ) { letter(); finger() }
         } else {
             Row(
-                Modifier.fillMaxSize().padding(horizontal = if (snug) 4.dp else 10.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-            ) {
-                letter(); finger()
-                // Wide pills carry the L/H as an inline badge; narrow ones get a corner tag below.
-                if (!snug) shift()
-            }
+                Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy((f * GapRatio).dp, Alignment.CenterHorizontally),
+            ) { letter(); finger() }
         }
-        if (n.shift != null && (snug || stacked)) Text(
-            n.shift.toString(), fontSize = 9.sp, lineHeight = 9.sp, fontWeight = FontWeight.Bold,
-            color = onFill.copy(alpha = 0.85f),
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = if (w < 40.dp) 5.dp else 8.dp),
-        )
         if (s.fermata) Box(Modifier.align(Alignment.TopCenter).padding(top = 2.dp)) { FermataGlyph(onFill, 14.dp) }
     }
 }
@@ -330,4 +328,79 @@ fun SlurGlyph(color: Color, modifier: Modifier = Modifier) {
         drawLine(color, Offset(sw, y), Offset(sw, sw), sw, StrokeCap.Round)
         drawLine(color, Offset(this.size.width - sw, y), Offset(this.size.width - sw, sw), sw, StrokeCap.Round)
     }
+}
+
+// ---- Pill type sizing -------------------------------------------------------------------
+// Everything is in proportion to the finger number's size f (in sp):
+//   letter = LetterRatio·f, gap = GapRatio·f, side padding = PadRatio·f each side.
+// A pill of inner width W fits one line when  f · kInline ≤ W, where
+//   kInline = LetterRatio·letterAdvance + digitAdvance + (GapRatio + 2·PadRatio)·pxPerSp
+// and advances are measured per sp. Height allows f ≤ H / (HeightRatio·pxPerSp).
+// The chart uses ONE f: the largest that every note can take, clamped to [min, max].
+// Notes too short for even the minimum stack the letter over the number instead.
+
+internal const val LetterRatio = 0.68f
+internal const val GapRatio = 0.14f
+internal const val PadRatio = 0.28f
+private const val HeightRatio = 1.25f
+private const val StackHeightRatio = 1.8f
+internal val PillInset = 3.dp
+
+fun noteRowH(compact: Boolean) = if (compact) 40.dp else 52.dp
+private fun minFinger(compact: Boolean) = if (compact) 12f else 15f
+private fun maxFinger(compact: Boolean) = if (compact) 20f else 26f
+
+/** Bold glyph advances per sp (widest of G D A E, and of 0–4), measured once. */
+data class GlyphMetrics(val letterPerSp: Float, val digitPerSp: Float, val pxPerSp: Float) {
+    val kInline get() = LetterRatio * letterPerSp + digitPerSp + (GapRatio + 2 * PadRatio) * pxPerSp
+    val kStack get() = digitPerSp + 2 * 0.12f * pxPerSp
+}
+
+@Composable
+fun rememberGlyphMetrics(): GlyphMetrics {
+    val measurer = rememberTextMeasurer()
+    val d = LocalDensity.current
+    return remember(measurer, d.density, d.fontScale) {
+        val style = TextStyle(fontSize = 100.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif)
+        fun adv(t: Char) = measurer.measure(t.toString(), style).size.width / 100f
+        GlyphMetrics("GDAE".maxOf(::adv), "01234".maxOf(::adv), with(d) { 1.sp.toPx() })
+    }
+}
+
+data class PillFit(val fingerSp: Float, val stacked: Boolean)
+
+/** Chooses the type for one pill of inner size [w]×[h] px, preferring the shared [shared] size. */
+fun fitPill(w: Float, h: Float, shared: Float?, m: GlyphMetrics, compact: Boolean): PillFit {
+    val byHeight = h / (HeightRatio * m.pxPerSp)
+    val own = minOf(w / m.kInline, byHeight, maxFinger(compact))
+    val target = shared?.let { minOf(it, byHeight) } ?: own
+    if (target * m.kInline <= w + 0.5f && target >= minFinger(compact) * 0.98f) return PillFit(target, false)
+    if (own >= minFinger(compact)) return PillFit(own, false)
+    // Too short for one line: stack, as large as the width and height allow.
+    val stack = minOf(w / m.kStack, h / (StackHeightRatio * m.pxPerSp), target)
+    return PillFit(stack.coerceAtLeast(6f), true)
+}
+
+/** Narrowest a note may get: room for one line at the minimum size, plus the pill's inset. */
+fun minNoteWidth(m: GlyphMetrics, compact: Boolean, density: androidx.compose.ui.unit.Density): Dp =
+    with(density) { (minFinger(compact) * m.kInline).toDp() } + PillInset * 2
+
+/** The largest finger size every note in this bar can share. */
+fun barFingerSp(spans: List<Span>, widths: List<Dp>, m: GlyphMetrics, compact: Boolean, density: androidx.compose.ui.unit.Density): Float {
+    val hPx = with(density) { (noteRowH(compact) - PillInset * 2).toPx() }
+    var f = minOf(maxFinger(compact), hPx / (HeightRatio * m.pxPerSp))
+    spans.forEachIndexed { i, s ->
+        if (s.kind != Kind.NOTE) return@forEachIndexed
+        val wPx = with(density) { (widths[i] - PillInset * 2).toPx() }
+        val own = wPx / m.kInline
+        if (own >= minFinger(compact)) f = minOf(f, own) // stacked outliers don't drag everyone down
+    }
+    return f.coerceAtLeast(minFinger(compact))
+}
+
+/** One finger size for the whole chart, so every line reads at the same scale. */
+fun chartFingerSp(bars: List<Bar>, barWidth: Dp, m: GlyphMetrics, compact: Boolean, density: androidx.compose.ui.unit.Density): Float {
+    val minW = minNoteWidth(m, compact, density)
+    return bars.minOfOrNull { b -> barFingerSp(b.spans, spanWidths(b.spans, barWidth, minW), m, compact, density) }
+        ?: maxFinger(compact)
 }

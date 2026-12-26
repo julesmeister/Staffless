@@ -113,6 +113,13 @@ fun ViewerScreen(
         val perLine = barsPerLine(usable)
         val contentWidth = if (perLine == 1) minOf(usable, 720.dp) else usable
         val lines = remember(chart, perLine) { chart.bars.chunked(perLine) }
+        // One finger-number size for the whole chart: the largest every note can take at this width.
+        val metrics = com.julesmeister.staffless.ui.chart.rememberGlyphMetrics()
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val barWidth = (contentWidth - BarGap * (perLine - 1)) / perLine - BarLabelWidth
+        val fingerSp = remember(chart, barWidth, metrics) {
+            com.julesmeister.staffless.ui.chart.chartFingerSp(chart.bars, barWidth, metrics, false, density)
+        }
 
         LazyColumn(
             // The chart is the haze source, so it must be opaque.
@@ -180,7 +187,7 @@ fun ViewerScreen(
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(BarGap)) {
-                        line.forEach { BarView(it, chart.beats, Modifier.weight(1f), showBow = showBow, showSlurs = showSlurs, onExplain = { e -> explained = e }) }
+                        line.forEach { BarView(it, chart.beats, Modifier.weight(1f), showBow = showBow, showSlurs = showSlurs, onExplain = { e -> explained = e }, fingerSp = fingerSp) }
                         repeat(perLine - line.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
@@ -335,7 +342,7 @@ private fun ChartGuide(chart: Chart, wide: Boolean, open: Boolean, onToggle: () 
                     }
                 }
                 KeyRow({ NotePill(Span(Kind.NOTE, 1f, PNote('A', 0, null)), Modifier.size(width = 56.dp, height = 40.dp)) }, "Light pill: open string, no finger")
-                KeyRow({ NotePill(Span(Kind.NOTE, 1f, PNote('A', 2, 'L')), Modifier.size(width = 76.dp, height = 40.dp)) }, "L or H: low or high finger")
+                KeyRow({ NotePill(Span(Kind.NOTE, 1f, PNote('A', 2, 'L')), Modifier.size(width = 56.dp, height = 40.dp)) }, "Line under the number: low finger. Over it: high")
                 KeyRow({ Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { BowGlyph(true, MaterialTheme.colorScheme.onSurface); BowGlyph(false, MaterialTheme.colorScheme.onSurface) } }, "Bow down, bow up")
                 KeyRow({ SlurGlyph(MaterialTheme.colorScheme.primary) }, "Bracket: play in one bow")
                 Text(
