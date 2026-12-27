@@ -15,14 +15,14 @@ enum class Part(val label: String, val hint: String, val promptText: String) {
         "- Violin 2 only. If there is no Violin 2, say so and stop. No other parts or lyrics.",
     ),
     Simplified(
-        "Simplified melody", "The tune smoothed out, with no long drags or dull repeats.",
+        "Simplified melody", "The tune with fast runs and ornaments smoothed out, and no long drags.",
         "- Melody only (Violin 1 if several). No harmony or lyrics.\n" +
             "- Simplify for a beginner: drop grace notes and trills, and turn fast runs into their main beats.\n" +
-            "- Keep it flowing. Never hold one note longer than a bar: keep the first note, then move gently around it (a step up or down and back).\n" +
-            "- The same note or small figure again and again, or the same bar many times in a row: keep the rhythm, but let the notes follow the tune or walk a short scale and come back.\n" +
-            "- Bars where the melody rests or is missing: if you know this piece, play its melody there. If not, a short simple phrase in the same key that leads into the next bar. Don't use 1-15 rest lines.\n" +
-            "- Mostly quarter and half notes, first position. It must still sound like the same piece.\n" +
-            "- Every bar you changed or simplified gets a NOTE: line, like NOTE: bars 47-48 changed, the held D now moves.",
+            "- Every note must come from this sheet's melody. Never add notes, fills or phrases of your own.\n" +
+            "- A note held longer than a bar: play it again at the start of each bar (same note, not a new one).\n" +
+            "- Rests stay rests. Several whole bars of rest in a row still go on one line, like 1-15 rest.\n" +
+            "- Mostly quarter and half notes, first position. It must sound like the same piece.\n" +
+            "- Every bar you simplified gets a NOTE: line, like NOTE: bar 12 run reduced to its main beats.",
     ),
 }
 
