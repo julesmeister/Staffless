@@ -166,7 +166,7 @@ private fun TunerPanel(onDismiss: () -> Unit, haze: dev.chrisbanes.haze.HazeStat
                     "Pick the string you're tuning, then bow it open.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                StringPicker(chosen, Modifier.padding(top = 16.dp)) {
+                StringPicker(chosen, Modifier.padding(top = 16.dp), haze) {
                     chosen = it
                     prefs.edit().putString("tunerString", it?.toString()).apply()
                     player.stop(); sounding = false
@@ -310,37 +310,50 @@ private fun GlassSheet(haze: dev.chrisbanes.haze.HazeState, onDismiss: () -> Uni
     }
 }
 
-/** Auto, G, D, A, E as one segmented row. The chosen string fills with its chart colour. */
+/**
+ * Auto, G, D, A, E as one segmented row. On glass ([haze] set) the track is a faint frosted strip and
+ * the chosen string sits on a clear glass pill tinted with its chart colour; otherwise it fills solid.
+ */
 @Composable
-private fun StringPicker(chosen: Char?, modifier: Modifier, onPick: (Char?) -> Unit) {
+private fun StringPicker(chosen: Char?, modifier: Modifier, haze: dev.chrisbanes.haze.HazeState? = null, onPick: (Char?) -> Unit) {
+    val glass = haze != null
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(4.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(if (glass) Color.White.copy(alpha = 0.32f) else MaterialTheme.colorScheme.surfaceContainer)
+            .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         (listOf<Char?>(null) + Pitch.openStrings.keys).forEach { s ->
             val on = s == chosen
             val tone = s?.let(::stringColor) ?: MaterialTheme.colorScheme.secondary
+            val seg = RoundedCornerShape(12.dp)
+            val fill = when {
+                !on -> Modifier
+                haze != null -> Modifier
+                    .liquidGlass(haze, seg, carriesText = false, floating = true).clip(seg)
+                    .background(Brush.verticalGradient(listOf(tone.copy(alpha = 0.30f), tone.copy(alpha = 0.42f))))
+                else -> Modifier.clip(seg).background(Brush.verticalGradient(listOf(lerp(tone, Color.White, 0.12f), lerp(tone, Color.Black, 0.08f))))
+            }
+            // On glass the chosen label stays dark, in the string's colour, so it reads on the clear pill.
+            val onInk = if (glass) lerp(tone, Color.Black, 0.45f) else Color.White
             Box(
-                Modifier.weight(if (s == null) 1.3f else 1f).height(52.dp).clip(RoundedCornerShape(12.dp))
-                    .background(
-                        if (on) Brush.verticalGradient(listOf(lerp(tone, Color.White, 0.12f), lerp(tone, Color.Black, 0.08f)))
-                        else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)),
-                    )
+                Modifier.weight(if (s == null) 1.3f else 1f).height(52.dp).then(fill).clip(seg)
                     .clickable { onPick(s) }
                     .semantics { contentDescription = if (s == null) "Auto: nearest string" else "Tune the $s string" },
                 contentAlignment = Alignment.Center,
             ) {
                 if (s == null) Text(
                     "Auto", style = MaterialTheme.typography.titleSmall,
-                    color = if (on) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (on) onInk else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (on && glass) FontWeight.Bold else null,
                 ) else Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         s.toString(), fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                        color = if (on) Color.White else lerp(tone, Color.Black, 0.3f),
+                        color = if (on) onInk else lerp(tone, Color.Black, 0.3f),
                     )
                     Text(
                         Pitch.octave(Pitch.openStrings.getValue(s)).toString(), fontSize = 12.sp, fontWeight = FontWeight.Medium,
-                        color = if (on) Color.White.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (on) onInk.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 3.dp, start = 1.dp),
                     )
                 }

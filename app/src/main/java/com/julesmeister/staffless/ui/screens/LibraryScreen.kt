@@ -62,6 +62,8 @@ import com.julesmeister.staffless.ui.chart.BarView
 import com.julesmeister.staffless.ui.glass.liquidGlass
 import com.julesmeister.staffless.ui.glass.glassCard
 import com.julesmeister.staffless.ui.glass.glassSheen
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.luminance
 import com.julesmeister.staffless.ui.theme.Wordmark
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -92,21 +94,44 @@ private fun SearchField(value: String, onChange: (String) -> Unit) {
     }
 }
 
-/** Recent / A–Z as a small two-part switch; the current one is a raised white segment. */
+/**
+ * Recent / A–Z as a small glass switch: a see-through frosted track, and the current one on a frosted
+ * white pill with a soft lift and the same light sheen as the + button.
+ */
 @Composable
 private fun SortToggle(sort: Sort, onPick: (Sort) -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.clip(RoundedCornerShape(10.dp)).background(cs.surfaceContainer).padding(3.dp).selectableGroup()) {
+    val white = androidx.compose.ui.graphics.Color.White
+    val dark = cs.background.luminance() < 0.5f
+    val track = RoundedCornerShape(50)
+    val pill = RoundedCornerShape(50)
+    Row(
+        Modifier.clip(track)
+            .background(if (dark) white.copy(alpha = 0.08f) else white.copy(alpha = 0.35f))
+            .padding(3.dp).selectableGroup(),
+    ) {
         Sort.entries.forEach { s ->
             val on = s == sort
+            val frost = if (dark) {
+                androidx.compose.ui.graphics.Brush.verticalGradient(listOf(white.copy(alpha = 0.22f), white.copy(alpha = 0.12f)))
+            } else {
+                androidx.compose.ui.graphics.Brush.verticalGradient(listOf(white.copy(alpha = 0.95f), white.copy(alpha = 0.7f)))
+            }
             Text(
                 s.label,
                 style = MaterialTheme.typography.labelLarge,
                 color = if (on) cs.onSurface else cs.onSurfaceVariant,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                    .background(if (on) com.julesmeister.staffless.ui.dialogColor() else androidx.compose.ui.graphics.Color.Transparent)
+                modifier = Modifier
+                    .then(
+                        if (on) Modifier
+                            .shadow(4.dp, pill, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.18f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.18f))
+                            .background(frost, pill)
+                            .glassSheen(pill)
+                        else Modifier,
+                    )
+                    .clip(pill)
                     .selectable(on, role = Role.Tab) { onPick(s) }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
             )
         }
     }
