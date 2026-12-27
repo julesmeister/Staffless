@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -158,7 +160,8 @@ fun ViewerScreen(
     val haze = rememberHazeState()
     // Fixed chrome height (status bar + 8 + toolbar 56 + 8 + ruler 30), so content never starts under
     // the glass, even right after a rotation.
-    val chromeH = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 102.dp
+    // Status bar, then the top bar (56), the beat ruler (30) and the glass chips (40), with 8 dp gaps.
+    val chromeH = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 150.dp
     val bg = MaterialTheme.colorScheme.background
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -180,7 +183,7 @@ fun ViewerScreen(
         }
 
         // Follow the music: keep the sounding line in view, with the line before it above.
-        val header = 2 + (if (chart.melodyIssues.isNotEmpty()) 1 else 0) + (if (chart.warnings.isNotEmpty()) 1 else 0)
+        val header = 1 + (if (chart.melodyIssues.isNotEmpty()) 1 else 0) + (if (chart.warnings.isNotEmpty()) 1 else 0)
         val barOf = remember(chart) {
             java.util.IdentityHashMap<Span, Int>().apply { chart.bars.forEachIndexed { i, b -> b.spans.forEach { put(it, i) } } }
         }
@@ -204,66 +207,6 @@ fun ViewerScreen(
             contentPadding = PaddingValues(top = chromeH + 12.dp, bottom = bottomInset + 220.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            item {
-                Row(
-                    Modifier.width(contentWidth).horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // Borderless: an off chip is a quiet fill, an on chip a tinted one.
-                    val chipColors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    )
-                    val noBorder = androidx.compose.material3.FilterChipDefaults.filterChipBorder(
-                        enabled = true, selected = false, borderColor = androidx.compose.ui.graphics.Color.Transparent,
-                        selectedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
-                    )
-                    FilterChip(
-                        playing, { if (playing) stop() else play(0.0) },
-                        label = { Text(if (playing) "Stop" else "Play") }, colors = chipColors, border = noBorder,
-                        leadingIcon = {
-                            if (playing) Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
-                                Box(Modifier.size(11.dp).background(androidx.compose.material3.LocalContentColor.current, RoundedCornerShape(2.dp)))
-                            } else Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
-                        },
-                    )
-                    Box {
-                        FilterChip(
-                            false, { tempoMenu = true },
-                            label = { Text("$bpm bpm") }, colors = chipColors, border = noBorder,
-                            trailingIcon = { Icon(Icons.Default.KeyboardArrowDown, "Choose speed", Modifier.size(18.dp)) },
-                        )
-                        AppMenu(tempoMenu, { tempoMenu = false }) {
-                            listOf(48 to "Very slow", 60 to "Slow", 72 to "Easy", 84 to "Steady", 96 to "Moving", 112 to "Lively").forEach { (b, name) ->
-                                AppMenuItem("$b bpm · $name", {
-                                    tempoMenu = false
-                                    bpm = b
-                                    prefs.edit().putInt("bpm", b).apply()
-                                    // Carry on from the same spot at the new speed.
-                                    if (playing) { val at = beatNow; player.stop(); play(at) }
-                                }, selected = b == bpm)
-                            }
-                        }
-                    }
-                    FilterChip(
-                        false, { showTuner = true },
-                        label = { Text("Tuner") }, colors = chipColors, border = noBorder,
-                    )
-                    Box(Modifier.padding(horizontal = 4.dp).size(width = 1.dp, height = 20.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                    FilterChip(
-                        guideOpen, { guideOpen = !guideOpen; prefs.edit().putBoolean("guideOpen", guideOpen).apply() },
-                        label = { Text("Guide") }, colors = chipColors, border = noBorder,
-                        trailingIcon = {
-                            Icon(
-                                Icons.Default.KeyboardArrowDown, if (guideOpen) "Hide guide" else "Show guide",
-                                Modifier.size(18.dp).rotate(if (guideOpen) 180f else 0f),
-                            )
-                        },
-                    )
-                    FilterChip(showBow, { showBow = !showBow }, label = { Text("Bow marks") }, colors = chipColors, border = noBorder)
-                    FilterChip(showSlurs, { showSlurs = !showSlurs }, label = { Text("Slurs") }, colors = chipColors, border = noBorder)
-                }
-            }
             item {
                 ChartGuide(
                     chart, wide = contentWidth >= 640.dp, open = guideOpen, onToggle = {},
@@ -400,6 +343,44 @@ fun ViewerScreen(
                     }
                 }
             }
+            // Playback and view toggles: each a small glass pill floating under the ruler, blurring the chart.
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassChip(haze, playing, if (playing) "Stop" else "Play", { if (playing) stop() else play(0.0) }, leading = {
+                    if (playing) Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(11.dp).background(androidx.compose.material3.LocalContentColor.current, RoundedCornerShape(2.dp)))
+                    } else Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
+                })
+                Box {
+                    GlassChip(haze, false, "$bpm bpm", { tempoMenu = true }, trailing = {
+                        Icon(Icons.Default.KeyboardArrowDown, "Choose speed", Modifier.size(18.dp))
+                    })
+                    AppMenu(tempoMenu, { tempoMenu = false }) {
+                        listOf(48 to "Very slow", 60 to "Slow", 72 to "Easy", 84 to "Steady", 96 to "Moving", 112 to "Lively").forEach { (b, name) ->
+                            AppMenuItem("$b bpm · $name", {
+                                tempoMenu = false
+                                bpm = b
+                                prefs.edit().putInt("bpm", b).apply()
+                                // Carry on from the same spot at the new speed.
+                                if (playing) { val at = beatNow; player.stop(); play(at) }
+                            }, selected = b == bpm)
+                        }
+                    }
+                }
+                GlassChip(haze, false, "Tuner", { showTuner = true })
+                Spacer(Modifier.width(4.dp))
+                GlassChip(haze, guideOpen, "Guide", { guideOpen = !guideOpen; prefs.edit().putBoolean("guideOpen", guideOpen).apply() }, trailing = {
+                    Icon(
+                        Icons.Default.KeyboardArrowDown, if (guideOpen) "Hide guide" else "Show guide",
+                        Modifier.size(18.dp).rotate(if (guideOpen) 180f else 0f),
+                    )
+                })
+                GlassChip(haze, showBow, "Bow marks", { showBow = !showBow })
+                GlassChip(haze, showSlurs, "Slurs", { showSlurs = !showSlurs })
+            }
         }
 
         // Explanation card: glass, floating over the chart, so the tapped bar stays in view above it.
@@ -440,6 +421,41 @@ fun ViewerScreen(
     if (showTuner) {
         LaunchedEffect(Unit) { stop() }
         TunerSheet { showTuner = false }
+    }
+}
+
+/**
+ * A toggle or action as a small glass pill floating over the chart: it blurs what scrolls under it,
+ * with a soft lift. When on, a soft tint of the secondary colour fills the glass.
+ */
+@Composable
+private fun GlassChip(
+    haze: dev.chrisbanes.haze.HazeState,
+    selected: Boolean,
+    label: String,
+    onClick: () -> Unit,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val pill = RoundedCornerShape(50)
+    val cs = MaterialTheme.colorScheme
+    val ink = if (selected) cs.onSecondaryContainer else cs.onSurface
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides ink) {
+        Row(
+            Modifier.height(36.dp)
+                .shadow(3.dp, pill, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.16f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.16f))
+                .liquidGlass(haze, pill, carriesText = true, sheen = false).clip(pill)
+                .then(if (selected) Modifier.background(cs.secondaryContainer.copy(alpha = 0.7f)) else Modifier)
+                .semantics { this.selected = selected }
+                .clickable(onClick = onClick)
+                .padding(start = if (leading != null) 10.dp else 14.dp, end = if (trailing != null) 10.dp else 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            leading?.invoke()
+            Text(label, style = MaterialTheme.typography.labelLarge, color = ink)
+            trailing?.invoke()
+        }
     }
 }
 
@@ -536,7 +552,7 @@ private fun ChartGuide(chart: Chart, wide: Boolean, open: Boolean, onToggle: () 
                 }
                 KeyRow({ NotePill(Span(Kind.NOTE, 1f, PNote('A', 0, null)), Modifier.size(width = 56.dp, height = 40.dp)) }, "Light pill: open string, no finger")
                 KeyRow({ NotePill(Span(Kind.NOTE, 1f, PNote('A', 2, 'L')), Modifier.size(width = 56.dp, height = 40.dp)) }, "Line under the number: low finger. Over it: high")
-                KeyRow({ NotePill(Span(Kind.NOTE, 1f, PNote('A', 2, null)), Modifier.size(width = 56.dp, height = 40.dp)) }, "Dark dot on the corner: a sharp, like C♯ here")
+                KeyRow({ NotePill(Span(Kind.NOTE, 1f, PNote('A', 2, null)), Modifier.size(width = 56.dp, height = 40.dp)) }, "Blue ♯ tile on the corner: a sharp, like C♯ here")
                 KeyRow({ Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { BowGlyph(true, MaterialTheme.colorScheme.onSurface); BowGlyph(false, MaterialTheme.colorScheme.onSurface) } }, "Bow down, bow up")
                 KeyRow({ SlurGlyph(MaterialTheme.colorScheme.primary) }, "Bracket: play in one bow")
                 Text(

@@ -267,7 +267,7 @@ private fun NoteCapsule(s: Span, n: PNote, compact: Boolean, modifier: Modifier,
             // its neighbours. Drawn before the clip below, so nothing cuts it off. Once per note.
             .drawWithContent {
                 drawContent()
-                if (sharp) drawSharpDot(Offset(3.dp.toPx(), 3.dp.toPx()))
+                if (sharp) drawSharpDot(Offset(4.dp.toPx(), 4.dp.toPx()))
             }
             .background(fill, shape)
             .explainOnTap(onExplain, shape) { explain(s) }
@@ -315,10 +315,29 @@ private fun NoteCapsule(s: Span, n: PNote, compact: Boolean, modifier: Modifier,
     }
 }
 
-/** A solid dark dot with a thin white ring: no glow, high contrast on the pill and on the page. */
+/** A small slate-blue tile with a white, slightly raised sharp sign, centred on [c]. */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSharpDot(c: Offset) {
-    drawCircle(Color.White, 6.5.dp.toPx(), c)
-    drawCircle(Ink, 5.dp.toPx(), c)
+    val side = 15.dp.toPx()
+    val r = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx())
+    val tl = Offset(c.x - side / 2, c.y - side / 2)
+    val size = androidx.compose.ui.geometry.Size(side, side)
+    // Soft drop under the tile so it sits on the pill.
+    drawRoundRect(Color.Black.copy(alpha = 0.22f), tl + Offset(0f, 1.dp.toPx()), size, r)
+    drawRoundRect(
+        androidx.compose.ui.graphics.Brush.verticalGradient(
+            listOf(Color(0xFF86A2C6), Color(0xFF5878A0)), startY = tl.y, endY = tl.y + side,
+        ),
+        tl, size, r,
+    )
+    val w = 1.7.dp.toPx(); val a = side * 0.27f; val lean = side * 0.06f
+    fun sign(o: Offset, col: Color) {
+        for (dx in listOf(-a / 2.4f, a / 2.4f)) // two leaning uprights
+            drawLine(col, c + o + Offset(dx + lean, -a), c + o + Offset(dx - lean, a), w)
+        for (dy in listOf(-a / 2.6f, a / 2.6f)) // two crossbars
+            drawLine(col, c + o + Offset(-a, dy), c + o + Offset(a, dy), w)
+    }
+    sign(Offset(0.5.dp.toPx(), 0.7.dp.toPx()), Color(0xFF9AA7B6)) // the raised edge
+    sign(Offset.Zero, Color.White)
 }
 
 @Composable

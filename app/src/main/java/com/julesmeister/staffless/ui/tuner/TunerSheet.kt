@@ -196,15 +196,21 @@ private fun TunerPanel(onDismiss: () -> Unit, haze: dev.chrisbanes.haze.HazeStat
                 } else {
                     Heading(target, hz, Modifier.padding(top = 20.dp))
                     RadioDial(target, advice?.cents, Modifier.padding(top = 12.dp))
-                    AdviceCard(advice, chosen, Modifier.padding(top = 16.dp))
+                    AdviceCard(advice, chosen, haze, Modifier.padding(top = 16.dp))
                 }
 
                 // Hear the string's note, to tune by ear or check the tuner.
                 if (chosen != null) {
                     val tone = stringColor(target)
                     Row(
-                        Modifier.padding(top = 16.dp).clip(RoundedCornerShape(50))
-                            .background(if (sounding) tone else tone.copy(alpha = 0.14f))
+                        Modifier.padding(top = 16.dp).then(
+                            if (haze != null) Modifier.liquidGlass(haze, RoundedCornerShape(50), carriesText = false, floating = true, sheen = false)
+                            else Modifier
+                        ).clip(RoundedCornerShape(50))
+                            .background(
+                                if (sounding) tone.copy(alpha = if (haze != null) 0.85f else 1f)
+                                else tone.copy(alpha = if (haze != null) 0.22f else 0.14f)
+                            )
                             .clickable {
                                 if (sounding) { player.stop(); sounding = false } else {
                                     sounding = true
@@ -499,7 +505,7 @@ private fun RadioDial(target: Char, cents: Double?, modifier: Modifier) {
 
 /** What to turn, which way, and why: peg for big moves, the fine tuner at the tailpiece for small ones. */
 @Composable
-private fun AdviceCard(a: Advice?, chosen: Char?, modifier: Modifier) {
+private fun AdviceCard(a: Advice?, chosen: Char?, haze: dev.chrisbanes.haze.HazeState?, modifier: Modifier) {
     val (title, body, note) = when {
         a == null -> Triple(
             if (chosen != null) "Bow the open $chosen string" else "Bow any open string",
@@ -532,7 +538,11 @@ private fun AdviceCard(a: Advice?, chosen: Char?, modifier: Modifier) {
         else -> Far
     }
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow).padding(16.dp),
+        modifier.fillMaxWidth().then(
+            if (haze != null) Modifier.liquidGlass(haze, RoundedCornerShape(20.dp), carriesText = true, floating = true, sheen = false)
+                .clip(RoundedCornerShape(20.dp)).background(accent.copy(alpha = 0.06f))
+            else Modifier.clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)
+        ).padding(16.dp),
         verticalAlignment = Alignment.Top,
     ) {
         AdviceIcon(a, accent)
