@@ -142,6 +142,15 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
             if (text.isNullOrEmpty()) say("The clipboard is empty.", null) else { title = text; say("Pasted the title.", null) }
         }
     }
+    val copyFlow: () -> Unit = {
+        scope.launch {
+            clipboard.setClipEntry(
+                androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText("Staffless melody", com.julesmeister.staffless.chart.Flow.request(source, chart))),
+            )
+            val n = com.julesmeister.staffless.chart.Flow.spots(chart).size
+            say("Copied, with ${if (n == 0) "no dull spots found" else "$n spot${if (n == 1) "" else "s"} to liven up"}. Paste it into the same AI chat.", null)
+        }
+    }
     val copyFix: () -> Unit = {
         scope.launch {
             clipboard.setClipEntry(
@@ -216,6 +225,7 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
                     if (source.isNotBlank() && (chart.warnings.isNotEmpty() || chart.melodyIssues.isNotEmpty() || chart.bars.isEmpty())) {
                         Tonal("Copy a fix-up request for the AI", copyFix)
                     }
+                    if (chart.bars.isNotEmpty()) Tonal("Copy a request to make the melody flow", copyFlow)
                     MelodyBanner(chart.melodyIssues, Modifier.fillMaxWidth())
                     if (!wide && chart.bars.isNotEmpty()) {
                         Text("Preview", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)

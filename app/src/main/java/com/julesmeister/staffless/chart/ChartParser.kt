@@ -14,7 +14,7 @@ object ChartParser {
 
     private val labelRe = Regex("""^\s*(P|\d{1,3}[A-Za-z]?)(?=\s|$)""")
     private val token = Regex("""\[[^\]]*]|[()]|[GDAE][0-4][LH]?|[-–—.*]|\S""")
-    private val multiRest = Regex(
+    internal val multiRest = Regex(
         """^(?:bars?\s+)?(\d{1,3})\s*[-–—]\s*(\d{1,3})\b.*\b(wait|rest|rests|tacet|silent|silence|count)\b""", RegexOption.IGNORE_CASE,
     )
     private val aiNote = Regex("""^\**\s*NOTES?\s*\**\s*:\s*\**\s*(.+)$""", RegexOption.IGNORE_CASE)

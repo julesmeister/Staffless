@@ -316,6 +316,10 @@ fun ViewerScreen(
                             text = { Text("Copy chart text") },
                             onClick = { copy("Chart text", sheet.source) },
                         )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Copy a request to make the melody flow") },
+                            onClick = { copy("Melody request", com.julesmeister.staffless.chart.Flow.request(sheet.source, chart)) },
+                        )
                         if (chart.warnings.isNotEmpty() || chart.melodyIssues.isNotEmpty()) {
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text("Copy a fix-up request for the AI") },
