@@ -40,6 +40,27 @@ object Pitch {
     fun name(midi: Int): String = names[((midi % 12) + 12) % 12]
     fun octave(midi: Int): Int = midi / 12 - 1
 
+    private val sharpNames = listOf("C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B")
+    private val flatNames = listOf("C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B")
+    private val blackKeys = setOf(1, 3, 6, 8, 10)
+
+    /**
+     * '♯' or '♭' when the note is a black key: a low finger lowers a note, so it reads as a flat;
+     * a plain or high finger reaching a black key reads as a sharp. Null for natural notes.
+     */
+    fun accidental(n: PNote): Char? {
+        val m = midi(n) ?: return null
+        if (((m % 12) + 12) % 12 !in blackKeys) return null
+        return if (n.shift == 'L') '♭' else '♯'
+    }
+
+    /** The note's name spelled the way the finger reaches it, e.g. C♯ for A2, B♭ for low A1. */
+    fun spell(n: PNote): String? {
+        val m = midi(n) ?: return null
+        val pc = ((m % 12) + 12) % 12
+        return if (accidental(n) == '♭') flatNames[pc] else sharpNames[pc]
+    }
+
     /** Nearest note and how far off it is, in cents (-50..50). */
     fun nearest(hz: Double): Pair<Int, Int> {
         val m = midiOf(hz)

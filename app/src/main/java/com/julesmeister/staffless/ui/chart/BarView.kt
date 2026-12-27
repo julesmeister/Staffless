@@ -2,6 +2,8 @@ package com.julesmeister.staffless.ui.chart
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -236,10 +238,12 @@ private fun NoteCapsule(s: Span, n: PNote, compact: Boolean, modifier: Modifier,
     val desc = buildString {
         append(if (open) "open ${n.string} string" else "${n.string} string, finger ${n.finger}")
         when (n.shift) { 'L' -> append(", low"); 'H' -> append(", high") }
+        if (com.julesmeister.staffless.audio.Pitch.accidental(n) == '♯') append(", sharp")
         append(", ${formatBeats(s.len)} beats")
         if (s.contFromPrev) append(", held from previous bar")
     }
     // While playing: a soft halo in the string's colour around the sounding note, and a slight lift.
+    val sharp = !s.contFromPrev && com.julesmeister.staffless.audio.Pitch.accidental(n) == '♯'
     val playing = LocalPlayingSpan.current === s
     val lift by androidx.compose.animation.core.animateFloatAsState(if (playing) 1f else 0f, label = "playing")
     BoxWithConstraints(
@@ -258,6 +262,12 @@ private fun NoteCapsule(s: Span, n: PNote, compact: Boolean, modifier: Modifier,
                         )
                     }
                 }
+            }
+            // Sharps: a neon dot floating on the note's top-left corner, outside the pill and above
+            // its neighbours. Drawn before the clip below, so nothing cuts it off. Once per note.
+            .drawWithContent {
+                drawContent()
+                if (sharp) drawSharpDot(Offset(3.dp.toPx(), 3.dp.toPx()))
             }
             .background(fill, shape)
             .explainOnTap(onExplain, shape) { explain(s) }
@@ -303,6 +313,12 @@ private fun NoteCapsule(s: Span, n: PNote, compact: Boolean, modifier: Modifier,
         }
         if (s.fermata) Box(Modifier.align(Alignment.TopCenter).padding(top = 2.dp)) { FermataGlyph(onFill, 14.dp) }
     }
+}
+
+/** A solid dark dot with a thin white ring: no glow, high contrast on the pill and on the page. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSharpDot(c: Offset) {
+    drawCircle(Color.White, 6.5.dp.toPx(), c)
+    drawCircle(Ink, 5.dp.toPx(), c)
 }
 
 @Composable

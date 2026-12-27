@@ -31,6 +31,7 @@ PART
 - Melody only (Violin 1 if several). No harmony or lyrics.
 
 LAYOUT
+- First line: TITLE: and the title printed on the sheet.
 - One bar per row, read left to right.
 - Header: BAR 1 2 3 4 (the numbers are beats, in 4/4). For other time signatures, use that many beat columns.
 - Bar number column: 4 characters. Each beat column: 6 characters.

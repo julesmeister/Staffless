@@ -52,7 +52,7 @@ object ChartParser {
 
         for (raw in text.lines()) {
             val line = raw.trimEnd()
-            if (line.isBlank() || line.trim().startsWith("```")) continue
+            if (line.isBlank() || line.trim().startsWith("```") || ChartText.isTitleLine(line)) continue
             val t = line.trim()
             if (isHeader(t)) {
                 sawHeader = true

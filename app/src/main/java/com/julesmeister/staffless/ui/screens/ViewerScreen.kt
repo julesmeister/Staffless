@@ -87,6 +87,7 @@ import com.julesmeister.staffless.ui.chart.NotePill
 import com.julesmeister.staffless.ui.chart.SlurGlyph
 import com.julesmeister.staffless.ui.chart.MelodyBanner
 import com.julesmeister.staffless.ui.glass.glassCard
+import kotlinx.coroutines.launch
 import com.julesmeister.staffless.ui.glass.liquidGlass
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -120,7 +121,9 @@ fun ViewerScreen(
     var showSlurs by rememberSaveable { mutableStateOf(true) }
     var showWarnings by rememberSaveable { mutableStateOf(false) }
     var explained by remember { mutableStateOf<Explanation?>(null) }
-    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("staffless", android.content.Context.MODE_PRIVATE)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val prefs = context.getSharedPreferences("staffless", android.content.Context.MODE_PRIVATE)
     var guideOpen by remember { mutableStateOf(prefs.getBoolean("guideOpen", true)) }
     androidx.activity.compose.BackHandler(enabled = explained != null) { explained = null }
 
@@ -357,6 +360,25 @@ fun ViewerScreen(
                                 Text("More space at the sides", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
+                        // Send the chart back to the AI: as it is, or with what needs fixing.
+                        val clipboard = androidx.compose.ui.platform.LocalClipboard.current
+                        val copy: (String, String) -> Unit = { label, text ->
+                            settingsOpen = false
+                            scope.launch {
+                                clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText(label, text)))
+                                if (android.os.Build.VERSION.SDK_INT < 33) android.widget.Toast.makeText(context, "$label copied.", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Copy chart text") },
+                            onClick = { copy("Chart text", sheet.source) },
+                        )
+                        if (chart.warnings.isNotEmpty() || chart.melodyIssues.isNotEmpty()) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Copy a fix-up request for the AI") },
+                                onClick = { copy("Fix-up request", com.julesmeister.staffless.chart.ChartText.fixRequest(sheet.source, chart)) },
+                            )
+                        }
                     }
                 }
                 IconButton(onEdit) { Icon(Icons.Default.Edit, "Edit chart text") }
@@ -381,8 +403,10 @@ fun ViewerScreen(
         }
 
         // Explanation card: glass, floating over the chart, so the tapped bar stays in view above it.
+        // Notes open the fingerboard plate instead; this card is for rests, pauses and the pickup.
+        val noteTapped = explained?.span?.kind == Kind.NOTE
         androidx.compose.animation.AnimatedVisibility(
-            visible = explained != null,
+            visible = explained != null && !noteTapped,
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
             enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it / 3 },
             exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { it / 3 },
@@ -391,6 +415,15 @@ fun ViewerScreen(
             explained?.let { last.value = it }
             last.value?.let { e -> ExplainCard(e, haze, Modifier.width(minOf(contentWidth, 560.dp))) { explained = null } }
         }
+    }
+    explained?.takeIf { it.span?.kind == Kind.NOTE }?.let { e ->
+        com.julesmeister.staffless.ui.violin.FingerboardDialog(
+            e,
+            onHear = {
+                e.span?.note?.let(Pitch::midi)?.let { m -> if (!playing) tapPlayer.play(listOf(Tone(0.0, 1.2, Pitch.hz(m)))) }
+            },
+            onDismiss = { explained = null },
+        )
     }
     if (showTuner) {
         LaunchedEffect(Unit) { stop() }
@@ -491,6 +524,7 @@ private fun ChartGuide(chart: Chart, wide: Boolean, open: Boolean, onToggle: () 
                 }
                 KeyRow({ NotePill(Span(Kind.NOTE, 1f, PNote('A', 0, null)), Modifier.size(width = 56.dp, height = 40.dp)) }, "Light pill: open string, no finger")
                 KeyRow({ NotePill(Span(Kind.NOTE, 1f, PNote('A', 2, 'L')), Modifier.size(width = 56.dp, height = 40.dp)) }, "Line under the number: low finger. Over it: high")
+                KeyRow({ NotePill(Span(Kind.NOTE, 1f, PNote('A', 2, null)), Modifier.size(width = 56.dp, height = 40.dp)) }, "Dark dot on the corner: a sharp, like C♯ here")
                 KeyRow({ Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { BowGlyph(true, MaterialTheme.colorScheme.onSurface); BowGlyph(false, MaterialTheme.colorScheme.onSurface) } }, "Bow down, bow up")
                 KeyRow({ SlurGlyph(MaterialTheme.colorScheme.primary) }, "Bracket: play in one bow")
                 Text(
@@ -550,9 +584,8 @@ private fun FingerMap(chart: Chart) {
                         if (has) {
                             val n = PNote(s, f, used[s to f])
                             NotePill(Span(Kind.NOTE, 1f, n), Modifier.size(width = cellW, height = 40.dp))
-                            val midi = com.julesmeister.staffless.audio.Pitch.midi(n)
                             Text(
-                                midi?.let { com.julesmeister.staffless.audio.Pitch.name(it) } ?: "",
+                                com.julesmeister.staffless.audio.Pitch.spell(n) ?: "",
                                 style = MaterialTheme.typography.labelMedium, color = muted, modifier = Modifier.padding(top = 2.dp),
                             )
                         } else {

@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.julesmeister.staffless.chart.Chart
 import com.julesmeister.staffless.chart.ChartParser
+import com.julesmeister.staffless.chart.ChartText
 import com.julesmeister.staffless.data.Samples
 import com.julesmeister.staffless.data.Sheet
 import com.julesmeister.staffless.ui.chart.BarView
@@ -72,13 +73,40 @@ private val FieldShape = RoundedCornerShape(14.dp)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (title: String, source: String) -> Unit) {
-    var title by rememberSaveable { mutableStateOf(existing?.title ?: "") }
+    var title by rememberSaveable { mutableStateOf(existing?.title ?: prefill?.let(ChartText::title) ?: "") }
     var source by rememberSaveable { mutableStateOf(existing?.source ?: prefill ?: "") }
     val clipboard = LocalClipboard.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val chart = remember(source) { ChartParser.parse(source) }
     val canSave = chart.bars.isNotEmpty()
+    // One short line under the buttons saying what Paste or Copy just did.
+    var notice by remember { mutableStateOf<String?>(null) }
+    val paste: () -> Unit = {
+        scope.launch {
+            val text = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }
+                ?.getItemAt(0)?.coerceToText(context)?.toString()
+            notice = when {
+                text.isNullOrBlank() -> "The clipboard is empty. Copy the AI's answer first."
+                ChartText.isPrompt(text) -> "That's the prompt, not the chart. Copy the AI's answer, then paste."
+                else -> {
+                    val clean = ChartText.clean(text)
+                    source = clean
+                    ChartText.title(clean)?.let { if (title.isBlank()) title = it }
+                    val bars = ChartParser.parse(clean).bars.size
+                    if (bars == 0) "Pasted, but no bars found. Is it the whole chart?" else "Pasted $bars bar${if (bars == 1) "" else "s"}."
+                }
+            }
+        }
+    }
+    val copyFix: () -> Unit = {
+        scope.launch {
+            clipboard.setClipEntry(
+                androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText("Staffless fix-up", ChartText.fixRequest(source, chart))),
+            )
+            notice = "Copied. Paste it into the same AI chat, then paste its answer here."
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -108,16 +136,15 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
                         textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Tonal("Paste") {
-                            scope.launch {
-                                clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }
-                                    ?.getItemAt(0)?.coerceToText(context)?.toString()?.let { source = it }
-                            }
-                        }
-                        Tonal("Example") { title = title.ifBlank { "Example chart" }; source = Samples.exampleSource }
-                        if (source.isNotEmpty()) Tonal("Clear") { source = "" }
+                        Tonal(if (source.isBlank()) "Paste" else "Paste over", paste)
+                        Tonal("Example") { title = title.ifBlank { "Example chart" }; source = Samples.exampleSource; notice = null }
+                        if (source.isNotEmpty()) Tonal("Clear") { source = ""; notice = null }
                     }
+                    notice?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
                     Status(source, chart)
+                    if (source.isNotBlank() && (chart.warnings.isNotEmpty() || chart.melodyIssues.isNotEmpty() || chart.bars.isEmpty())) {
+                        Tonal("Copy a fix-up request for the AI", copyFix)
+                    }
                     MelodyBanner(chart.melodyIssues, Modifier.fillMaxWidth())
                     if (!wide && chart.bars.isNotEmpty()) {
                         Text("Preview", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)

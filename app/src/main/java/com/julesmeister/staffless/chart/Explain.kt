@@ -38,6 +38,18 @@ private fun explainNote(s: Span, n: PNote): Explanation {
         if (n.isOpen) "None. Let the string ring open."
         else "${n.finger}, " + when (n.finger) { 1 -> "pointer"; 2 -> "middle"; 3 -> "ring"; else -> "pinky" },
     )
+    val pitch = com.julesmeister.staffless.audio.Pitch
+    pitch.midi(n)?.let { m ->
+        val name = pitch.spell(n) + pitch.octave(m)
+        facts += Fact(
+            "Note",
+            when (pitch.accidental(n)) {
+                '♯' -> "$name, a sharp. The dark dot on the corner of the pill marks it."
+                '♭' -> "$name, a flat"
+                else -> name
+            },
+        )
+    }
     when (n.shift) {
         'L' -> facts += Fact("Placement", "Low: a half step closer to the scroll." + if (n.finger == 2) " Touch finger 1." else "")
         'H' -> facts += Fact("Placement", "High: a half step closer to the bridge." + if (n.finger == 2) " Touch finger 3." else "")
