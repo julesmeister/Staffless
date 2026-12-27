@@ -110,11 +110,11 @@ fun FingerboardDialog(e: Explanation, haze: dev.chrisbanes.haze.HazeState, onHea
                 if (wide) {
                     Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                         Fingerboard(n, Modifier.width(300.dp).height(boardH))
-                        Info(e, n, onHear, onDismiss, Modifier.weight(1f).height(boardH))
+                        Info(e, n, haze, onHear, onDismiss, Modifier.weight(1f).height(boardH))
                     }
                 } else {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Info(e, n, onHear, onDismiss, Modifier.fillMaxWidth())
+                        Info(e, n, haze, onHear, onDismiss, Modifier.fillMaxWidth())
                         Fingerboard(n, Modifier.fillMaxWidth().height(440.dp))
                     }
                 }
@@ -124,7 +124,7 @@ fun FingerboardDialog(e: Explanation, haze: dev.chrisbanes.haze.HazeState, onHea
 }
 
 @Composable
-private fun Info(e: Explanation, n: PNote, onHear: () -> Unit, onClose: () -> Unit, modifier: Modifier) {
+private fun Info(e: Explanation, n: PNote, haze: dev.chrisbanes.haze.HazeState, onHear: () -> Unit, onClose: () -> Unit, modifier: Modifier) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val midi = Pitch.midi(n)
     Column(modifier.verticalScroll(rememberScrollState())) {
@@ -160,13 +160,18 @@ private fun Info(e: Explanation, n: PNote, onHear: () -> Unit, onClose: () -> Un
             }
         }
         if (midi != null) {
-            FilledTonalButton(
-                onHear, Modifier.padding(top = 20.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(containerColor = stringColor(n.string).copy(alpha = 0.16f)),
+            // A clear glass button, like the + button: it blurs the chart too, with a soft lift.
+            val pill = RoundedCornerShape(50)
+            val ink = lerp(stringColor(n.string), Color.Black, 0.3f)
+            Row(
+                Modifier.padding(top = 20.dp).height(48.dp)
+                    .liquidGlass(haze, pill, carriesText = false, floating = true).clip(pill)
+                    .clickable(onClickLabel = "Hear the note", onClick = onHear)
+                    .padding(horizontal = 22.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
-                Text("Hear it", Modifier.padding(start = 8.dp))
+                Icon(Icons.Default.PlayArrow, null, Modifier.size(20.dp), tint = ink)
+                Text("Hear it", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge, color = ink)
             }
         }
     }

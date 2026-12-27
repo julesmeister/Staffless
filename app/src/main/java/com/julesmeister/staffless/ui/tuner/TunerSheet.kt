@@ -77,6 +77,12 @@ import com.julesmeister.staffless.audio.Tone
 import com.julesmeister.staffless.audio.Tuning
 import com.julesmeister.staffless.ui.chart.stringColor
 import com.julesmeister.staffless.ui.dialogColor
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import com.julesmeister.staffless.ui.glass.liquidGlass
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -92,9 +98,27 @@ private val Panel = Color(0xFF1F1B16)
 private val Cream = Color(0xFFF3EAD8)
 private val Amber = Color(0xFFFFB347)
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The tuner. Where the app has a window-wide overlay (tablet), it opens there as a frosted glass sheet
+ * that blurs the chart, like the library panel; elsewhere as a regular bottom sheet.
+ */
 @Composable
 fun TunerSheet(onDismiss: () -> Unit) {
+    val host = com.julesmeister.staffless.ui.LocalOverlayHost.current
+    if (host == null) {
+        TunerPanel(onDismiss, null)
+        return
+    }
+    DisposableEffect(host) {
+        val c: @Composable (dev.chrisbanes.haze.HazeState) -> Unit = { h -> TunerPanel(onDismiss, h) }
+        host.content = c
+        onDispose { if (host.content === c) host.content = null }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TunerPanel(onDismiss: () -> Unit, haze: dev.chrisbanes.haze.HazeState?) {
     val context = LocalContext.current
     var granted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
@@ -131,35 +155,9 @@ fun TunerSheet(onDismiss: () -> Unit) {
         Brush.verticalGradient(listOf(base, lerp(base, MaterialTheme.colorScheme.surfaceContainer, if (dark) 0.3f else 0.5f)))
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = sheetShape,
-        containerColor = Color.Transparent,
-        scrimColor = Color.Black.copy(alpha = if (blurBehind) 0.12f else 0.32f),
-        tonalElevation = 0.dp,
-        dragHandle = null,
-    ) {
-      Column(Modifier.fillMaxWidth().background(frost, sheetShape), horizontalAlignment = Alignment.CenterHorizontally) {
-        // Our own handle, so the frost covers the whole sheet from its top edge.
-        Box(
-            Modifier.padding(top = 14.dp, bottom = 10.dp).size(width = 36.dp, height = 4.dp)
-                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(50))
-        )
-        if (blurBehind) {
-            val view = androidx.compose.ui.platform.LocalView.current
-            DisposableEffect(view) {
-                var v: android.view.ViewParent? = view.parent
-                while (v != null && v !is androidx.compose.ui.window.DialogWindowProvider) v = v.parent
-                (v as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
-                    w.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    w.attributes = w.attributes.apply { blurBehindRadius = 60 }
-                }
-                onDispose {}
-            }
-        }
+    val body: @Composable () -> Unit = {
         Column(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            Modifier.fillMaxWidth().then(if (haze == null) Modifier.navigationBarsPadding() else Modifier).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
@@ -228,7 +226,87 @@ fun TunerSheet(onDismiss: () -> Unit) {
                 }
             }
         }
-      }
+    }
+
+    if (haze != null) {
+        GlassSheet(haze, onDismiss, body)
+        return
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = sheetShape,
+        containerColor = Color.Transparent,
+        scrimColor = Color.Black.copy(alpha = if (blurBehind) 0.12f else 0.32f),
+        tonalElevation = 0.dp,
+        dragHandle = null,
+    ) {
+        Column(Modifier.fillMaxWidth().background(frost, sheetShape), horizontalAlignment = Alignment.CenterHorizontally) {
+            Handle()
+            if (blurBehind) {
+                val view = androidx.compose.ui.platform.LocalView.current
+                DisposableEffect(view) {
+                    var v: android.view.ViewParent? = view.parent
+                    while (v != null && v !is androidx.compose.ui.window.DialogWindowProvider) v = v.parent
+                    (v as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
+                        w.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                        w.attributes = w.attributes.apply { blurBehindRadius = 60 }
+                    }
+                    onDispose {}
+                }
+            }
+            body()
+        }
+    }
+}
+
+@Composable
+private fun Handle() {
+    Box(
+        Modifier.padding(top = 14.dp, bottom = 10.dp).size(width = 36.dp, height = 4.dp)
+            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(50)),
+    )
+}
+
+/**
+ * A frosted glass sheet drawn in the app's own window: it rises from the bottom over a light scrim and
+ * blurs the chart behind it. Tap outside, press Back or drag it down to close.
+ */
+@Composable
+private fun GlassSheet(haze: dev.chrisbanes.haze.HazeState, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val rise = remember { androidx.compose.animation.core.Animatable(1f) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+    val close: () -> Unit = {
+        if (!closing) {
+            closing = true
+            scope.launch { rise.animateTo(1f, androidx.compose.animation.core.tween(180)); onDismiss() }
+        }
+    }
+    LaunchedEffect(Unit) { rise.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 500f)) }
+    androidx.activity.compose.BackHandler(onBack = close)
+    val shape = RoundedCornerShape(28.dp)
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.fillMaxSize().graphicsLayer { alpha = 1f - rise.value }.background(Color.Black.copy(alpha = 0.22f))
+                .clickable(interactionSource = null, indication = null, onClick = close),
+        )
+        Column(
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp)
+                .widthIn(max = 640.dp).fillMaxWidth()
+                .graphicsLayer { translationY = rise.value * (size.height + 40.dp.toPx()) }
+                .liquidGlass(haze, shape, floating = true, sheen = false).clip(shape)
+                .clickable(interactionSource = null, indication = null) {}
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onDragEnd = { if (rise.value > 0.25f) close() else scope.launch { rise.animateTo(0f) } },
+                    ) { _, dy -> scope.launch { rise.snapTo((rise.value + dy / size.height).coerceIn(0f, 1f)) } }
+                },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Handle()
+            content()
+        }
     }
 }
 
