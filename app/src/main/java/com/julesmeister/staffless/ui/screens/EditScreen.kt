@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -110,6 +111,20 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
             }
         }
     }
+    // The small copy / paste / clear buttons on each field.
+    val copyText: (String, String) -> Unit = { what, text ->
+        scope.launch {
+            clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText("Staffless $what", text)))
+            notice = "Copied the $what."
+        }
+    }
+    val pasteTitle: () -> Unit = {
+        scope.launch {
+            val text = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }
+                ?.getItemAt(0)?.coerceToText(context)?.toString()?.lines()?.firstOrNull { it.isNotBlank() }?.trim()
+            if (text.isNullOrEmpty()) notice = "The clipboard is empty." else title = text
+        }
+    }
     val copyFix: () -> Unit = {
         scope.launch {
             clipboard.setClipEntry(
@@ -140,16 +155,25 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
                         "Paste the text chart the other AI made from your sheet photo.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    SoftField(title, { title = it }, "Title", Modifier.fillMaxWidth(), singleLine = true)
+                    SoftField(title, { title = it }, "Title", Modifier.fillMaxWidth(), singleLine = true) {
+                        FieldActions(
+                            "title", title.isNotEmpty(),
+                            onCopy = { copyText("title", title) }, onPaste = pasteTitle, onClear = { title = "" },
+                        )
+                    }
                     SoftField(
                         source, { source = it }, "Chart text",
                         Modifier.fillMaxWidth().heightIn(min = if (wide) 420.dp else 260.dp),
                         textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp),
-                    )
+                    ) {
+                        FieldActions(
+                            "chart text", source.isNotEmpty(),
+                            onCopy = { copyText("chart text", source) }, onPaste = paste, onClear = { source = ""; notice = null },
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Tonal(if (source.isBlank()) "Paste" else "Paste over", paste)
                         Tonal("Example") { title = title.ifBlank { "Example chart" }; source = Samples.exampleSource; notice = null }
-                        if (source.isNotEmpty()) Tonal("Clear") { source = ""; notice = null }
                     }
                     notice?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
                     Status(source, chart)
@@ -203,11 +227,21 @@ private fun SoftField(
     modifier: Modifier,
     singleLine: Boolean = false,
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
+    actions: (@Composable () -> Unit)? = null,
 ) {
     val fill = MaterialTheme.colorScheme.surfaceContainer
+    // One line: the buttons sit at the right end. Many lines: in the top-right corner, beside the label.
+    if (!singleLine && actions != null) {
+        Box(Modifier.fillMaxWidth()) {
+            SoftField(value, onChange, label, modifier, singleLine, textStyle, null)
+            Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp)) { actions() }
+        }
+        return
+    }
     TextField(
         value, onChange, modifier,
         label = { Text(label) },
+        trailingIcon = actions,
         singleLine = singleLine,
         textStyle = textStyle,
         shape = FieldShape,
@@ -221,6 +255,22 @@ private fun SoftField(
             errorIndicatorColor = Color.Transparent,
         ),
     )
+}
+
+/** Copy, paste and clear, as small icon buttons. Copy and clear only show when there's something there. */
+@Composable
+private fun FieldActions(what: String, hasText: Boolean, onCopy: () -> Unit, onPaste: () -> Unit, onClear: () -> Unit) {
+    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (hasText) SmallIcon(com.julesmeister.staffless.ui.FieldIcons.Copy, "Copy the $what", tint, onCopy)
+        SmallIcon(com.julesmeister.staffless.ui.FieldIcons.Paste, "Paste into the $what", tint, onPaste)
+        if (hasText) SmallIcon(Icons.Default.Clear, "Clear the $what", tint, onClear)
+    }
+}
+
+@Composable
+private fun SmallIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color, onClick: () -> Unit) {
+    IconButton(onClick, Modifier.size(40.dp)) { Icon(icon, label, Modifier.size(19.dp), tint = tint) }
 }
 
 @Composable
