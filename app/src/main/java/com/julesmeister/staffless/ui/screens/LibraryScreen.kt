@@ -300,6 +300,9 @@ private fun SheetCard(sheet: Sheet, selected: Boolean, onOpen: () -> Unit, onDel
         val edited = if (now - sheet.updatedAt < 60_000) "just now"
             else android.text.format.DateUtils.getRelativeTimeSpanString(sheet.updatedAt, now, android.text.format.DateUtils.MINUTE_IN_MILLIS)
         val issues = chart.warnings.size + chart.melodyIssues.size
+        // Brown text on the open chart's orange card, the usual greys elsewhere.
+        val ink = if (selected) com.julesmeister.staffless.ui.glass.WarmInk else cs.onSurface
+        val muted = if (selected) com.julesmeister.staffless.ui.glass.WarmInk.copy(alpha = 0.85f) else cs.onSurfaceVariant
         Column(
             Modifier.fillMaxWidth()
                 .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 14.dp),
@@ -308,7 +311,7 @@ private fun SheetCard(sheet: Sheet, selected: Boolean, onOpen: () -> Unit, onDel
             Row(verticalAlignment = Alignment.CenterVertically) {
               Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    sheet.title, Modifier.weight(1f, fill = false).padding(top = 6.dp),
+                    sheet.title, Modifier.weight(1f, fill = false).padding(top = 6.dp), color = ink,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
@@ -330,19 +333,18 @@ private fun SheetCard(sheet: Sheet, selected: Boolean, onOpen: () -> Unit, onDel
                 }
               }
                 Box {
-                    IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More for ${sheet.title}", tint = cs.onSurfaceVariant) }
+                    IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More for ${sheet.title}", tint = muted) }
                     com.julesmeister.staffless.ui.AppMenu(menu, { menu = false }) {
                         com.julesmeister.staffless.ui.AppMenuItem("Delete", { menu = false; onDelete() }, icon = Icons.Default.Delete, destructive = true)
                     }
                 }
             }
-            // Details line: facts on the left, when it was edited on the right.
-            Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "$bars bar${if (bars == 1) "" else "s"} · ${chart.beats}/4",
-                    Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 1,
-                )
-                Text(edited.toString(), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 1)
+            // Details as small chips, each in a soft string colour: bars, time signature, then when it was edited.
+            Row(Modifier.padding(top = 4.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                InfoChip("$bars bar${if (bars == 1) "" else "s"}", com.julesmeister.staffless.ui.chart.stringColor('E'), selected)
+                InfoChip("${chart.beats}/4", com.julesmeister.staffless.ui.chart.stringColor('A'), selected)
+                Spacer(Modifier.weight(1f))
+                InfoChip(edited.toString(), com.julesmeister.staffless.ui.chart.stringColor('D'), selected)
             }
             // The whole tune at a glance: one stripe per note, coloured by string, as long as it lasts.
             MelodyRibbon(chart, Modifier.padding(top = 12.dp, end = 12.dp))
@@ -504,7 +506,7 @@ private fun GlassPartPanel(
                             .shadow(if (usual) 6.dp else 3.dp, card, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.16f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.16f))
                             .liquidGlass(haze, card, carriesText = true, floating = true, sheen = false).clip(card)
                             .background(
-                                if (usual) Brush.linearGradient(listOf(androidx.compose.ui.graphics.Color(0xFFFFCF94), androidx.compose.ui.graphics.Color(0xFFF59A4E)).map { it.copy(alpha = 0.7f) })
+                                if (usual) Brush.linearGradient(com.julesmeister.staffless.ui.glass.WarmGlass.map { it.copy(alpha = 0.7f) })
                                 else androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.White.copy(alpha = if (cs.surface.luminance() > 0.5f) 0.45f else 0.06f)),
                             )
                             .clickable(role = Role.Button, onClickLabel = "Copy the prompt") { onCopy(p) }
@@ -512,12 +514,12 @@ private fun GlassPartPanel(
                     ) {
                         Column(Modifier.padding(end = 22.dp)) {
                             // Dark brown ink on the orange card, for contrast.
-                            Text(p.label, style = MaterialTheme.typography.titleMedium, color = if (usual) WarmInk else cs.onSurface)
-                            Text(p.hint, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = if (usual) WarmInk.copy(alpha = 0.8f) else cs.onSurfaceVariant)
+                            Text(p.label, style = MaterialTheme.typography.titleMedium, color = if (usual) com.julesmeister.staffless.ui.glass.WarmInk else cs.onSurface)
+                            Text(p.hint, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = if (usual) com.julesmeister.staffless.ui.glass.WarmInk.copy(alpha = 0.85f) else cs.onSurfaceVariant)
                         }
                         Icon(
                             com.julesmeister.staffless.ui.FieldIcons.Copy, null,
-                            Modifier.align(Alignment.TopEnd).size(18.dp), tint = if (usual) WarmInk else cs.onSurfaceVariant,
+                            Modifier.align(Alignment.TopEnd).size(18.dp), tint = if (usual) com.julesmeister.staffless.ui.glass.WarmInk else cs.onSurfaceVariant,
                         )
                     }
                 }
@@ -526,7 +528,20 @@ private fun GlassPartPanel(
     }
 }
 
-private val WarmInk = androidx.compose.ui.graphics.Color(0xFF4A2408)
+/**
+ * A small rounded chip for a card detail: a light tint of [tone] with darker text in the same colour,
+ * so neighbouring chips differ. On the open chart's orange card it's a light chip with brown text.
+ */
+@Composable
+private fun InfoChip(text: String, tone: androidx.compose.ui.graphics.Color, onWarm: Boolean) {
+    val bg = if (onWarm) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.55f) else tone.copy(alpha = 0.13f)
+    val ink = if (onWarm) com.julesmeister.staffless.ui.glass.WarmInk else androidx.compose.ui.graphics.lerp(tone, androidx.compose.ui.graphics.Color.Black, 0.5f)
+    Text(
+        text,
+        Modifier.background(bg, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+        style = MaterialTheme.typography.labelMedium, color = ink, maxLines = 1,
+    )
+}
 
 /** Four beads in the string colours, low to high: the app's mark. */
 @Composable

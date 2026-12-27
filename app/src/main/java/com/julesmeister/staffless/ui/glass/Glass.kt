@@ -60,7 +60,8 @@ fun Modifier.glassSheen(shape: androidx.compose.ui.graphics.Shape, tint: Color? 
 /**
  * A frosted card for lists sitting on glass (the library panel): bright at the top, softer below, lifted by
  * a soft shadow, no outline. Opaque on purpose: a see-through fill would show its own shadow underneath.
- * [selected] makes it warm orange glass: an orange gradient with a soft light across the top.
+ * [selected] makes it warm orange glass: a see-through peach-to-orange diagonal, the same as the
+ * chosen card in the prompt picker. Use [WarmInk] for its text.
  */
 @Composable
 fun Modifier.glassCard(shape: androidx.compose.ui.graphics.Shape, selected: Boolean = false): Modifier {
@@ -68,24 +69,23 @@ fun Modifier.glassCard(shape: androidx.compose.ui.graphics.Shape, selected: Bool
     val dark = cs.background.luminance() < 0.5f
     val under = cs.surfaceContainerLow
     val (top, bottom) = when {
-        selected && dark -> androidx.compose.ui.graphics.lerp(under, Color(0xFFF59A4E), 0.45f) to androidx.compose.ui.graphics.lerp(under, Color(0xFFD9611F), 0.35f)
-        selected -> Color(0xFFFFDDB3) to Color(0xFFF7AE6A)
         dark -> androidx.compose.ui.graphics.lerp(under, Color.White, 0.10f) to androidx.compose.ui.graphics.lerp(under, Color.White, 0.04f)
         else -> androidx.compose.ui.graphics.lerp(under, Color.White, 0.92f) to androidx.compose.ui.graphics.lerp(under, Color.White, 0.55f)
     }
     return this
         .shadow(if (dark) 2.dp else 5.dp, shape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.16f))
-        .background(Brush.verticalGradient(listOf(top, bottom)), shape)
-        .then(
-            if (!selected) Modifier else Modifier.drawBehind {
-                // A soft band of light over the top half reads as glass without a shiny bubble.
-                drawOutline(
-                    shape.createOutline(size, layoutDirection, this),
-                    Brush.verticalGradient(0f to Color.White.copy(alpha = if (dark) 0.10f else 0.45f), 0.5f to Color.White.copy(alpha = 0f)),
-                )
-            },
+        .background(
+            if (selected) Brush.linearGradient(WarmGlass.map { it.copy(alpha = if (dark) 0.45f else 0.7f) })
+            else Brush.verticalGradient(listOf(top, bottom)),
+            shape,
         )
 }
+
+/** Peach to orange: the app's "this one" colour on glass cards. */
+val WarmGlass = listOf(Color(0xFFFFCF94), Color(0xFFF59A4E))
+
+/** Dark brown text on [WarmGlass]. */
+val WarmInk = Color(0xFF4A2408)
 
 /**
  * Liquid Glass for the app's chrome only (toolbars, the beat ruler, the import button), never for the
