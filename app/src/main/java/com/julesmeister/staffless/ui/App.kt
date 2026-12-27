@@ -159,6 +159,8 @@ private fun AppContent(
                     // The library floats over the chart as a glass panel. The chart keeps its full width,
                     // so opening and closing never makes it re-fit (that took one long, visible frame).
                     val sideHaze = dev.chrisbanes.haze.rememberHazeState()
+                    val overlay = androidx.compose.runtime.remember { OverlayHost() }
+                    androidx.compose.runtime.CompositionLocalProvider(LocalOverlayHost provides overlay) {
                     Box(Modifier.fillMaxSize()) {
                         Box(Modifier.fillMaxSize().hazeSource(sideHaze)) {
                             AnimatedContent(open?.id, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "detail") { id ->
@@ -198,6 +200,9 @@ private fun AppContent(
                                 )
                             }
                         }
+                        // Frosted dialogs from the chart, above the library panel.
+                        overlay.content?.invoke(sideHaze)
+                    }
                     }
                 }
                 target.where == Where.Viewer && sheet != null ->

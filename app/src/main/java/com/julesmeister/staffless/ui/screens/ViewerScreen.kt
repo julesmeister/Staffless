@@ -416,15 +416,27 @@ fun ViewerScreen(
             last.value?.let { e -> ExplainCard(e, haze, Modifier.width(minOf(contentWidth, 560.dp))) { explained = null } }
         }
     }
-    explained?.takeIf { it.span?.kind == Kind.NOTE }?.let { e ->
-        com.julesmeister.staffless.ui.violin.FingerboardDialog(
-            e,
-            onHear = {
-                e.span?.note?.let(Pitch::midi)?.let { m -> if (!playing) tapPlayer.play(listOf(Tone(0.0, 1.2, Pitch.hz(m)))) }
-            },
-            onDismiss = { explained = null },
-        )
+    // A tapped note opens the fingerboard as frosted glass: in the window-wide overlay when there is one
+    // (above the floating library), otherwise over the chart here.
+    val noteTap = explained?.takeIf { it.span?.kind == Kind.NOTE }
+    val overlay = com.julesmeister.staffless.ui.LocalOverlayHost.current
+    val fingerboard: (@Composable (dev.chrisbanes.haze.HazeState) -> Unit)? = noteTap?.let { e ->
+        { h ->
+            com.julesmeister.staffless.ui.violin.FingerboardDialog(
+                e, h,
+                onHear = {
+                    e.span?.note?.let(Pitch::midi)?.let { m -> if (!playing) tapPlayer.play(listOf(Tone(0.0, 1.2, Pitch.hz(m)))) }
+                },
+                onDismiss = { explained = null },
+            )
+        }
     }
+    if (overlay != null) {
+        DisposableEffect(noteTap) {
+            overlay.content = fingerboard
+            onDispose { if (overlay.content === fingerboard) overlay.content = null }
+        }
+    } else fingerboard?.invoke(haze)
     if (showTuner) {
         LaunchedEffect(Unit) { stop() }
         TunerSheet { showTuner = false }

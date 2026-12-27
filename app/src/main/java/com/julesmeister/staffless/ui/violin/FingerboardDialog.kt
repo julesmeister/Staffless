@@ -63,7 +63,11 @@ import com.julesmeister.staffless.chart.Explanation
 import com.julesmeister.staffless.chart.PNote
 import com.julesmeister.staffless.ui.chart.NotePill
 import com.julesmeister.staffless.ui.chart.stringColor
-import com.julesmeister.staffless.ui.glass.glassCard
+import com.julesmeister.staffless.ui.glass.liquidGlass
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.pow
 
 private val Strings = listOf('G', 'D', 'A', 'E')
@@ -77,19 +81,29 @@ private val PlainFingers = listOf(1 to 2, 2 to 4, 3 to 5, 4 to 7)
  * down the fingerboard, and a glowing dot where the finger goes. Beside it, what the note is.
  */
 @Composable
-fun FingerboardDialog(e: Explanation, onHear: () -> Unit, onDismiss: () -> Unit) {
+fun FingerboardDialog(e: Explanation, haze: dev.chrisbanes.haze.HazeState, onHear: () -> Unit, onDismiss: () -> Unit) {
     val s = e.span ?: return
     val n = s.note ?: return
-    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
+    // Fade the scrim and card in, so it opens like the other glass.
+    val shown = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { shown.animateTo(1f, tween(180)) }
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }) {
+        // Dim the page a little; the card itself blurs the chart behind it.
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.22f))
+                .clickable(interactionSource = null, indication = null, onClick = onDismiss),
+        )
         BoxWithConstraints(
-            Modifier.fillMaxSize().clickable(interactionSource = null, indication = null, onClick = onDismiss).padding(24.dp),
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp),
             contentAlignment = Alignment.Center,
         ) {
             val wide = maxWidth >= 640.dp
             val shape = RoundedCornerShape(28.dp)
             val boardH = minOf(maxHeight - 48.dp, 620.dp)
             Box(
-                Modifier.widthIn(max = if (wide) 880.dp else 520.dp).glassCard(shape).clip(shape)
+                Modifier.widthIn(max = if (wide) 880.dp else 520.dp)
+                    .graphicsLayer { val k = 0.96f + 0.04f * shown.value; scaleX = k; scaleY = k }
+                    .liquidGlass(haze, shape, floating = true, sheen = false).clip(shape)
                     .clickable(interactionSource = null, indication = null) {}
                     .padding(24.dp),
             ) {
@@ -133,6 +147,9 @@ private fun Info(e: Explanation, n: PNote, onHear: () -> Unit, onClose: () -> Un
                 Text(kind, style = MaterialTheme.typography.titleMedium, color = muted, modifier = Modifier.padding(start = 10.dp, bottom = 6.dp))
             }
             Text(where(n), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp))
+            compareOf(n)?.let { c ->
+                Text(c.text, style = MaterialTheme.typography.bodyMedium, color = muted, modifier = Modifier.padding(top = 8.dp))
+            }
         }
         Column(Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             e.facts.filter { it.label != "Note" && it.label != "String" }.forEach { f ->
@@ -169,6 +186,29 @@ private fun where(n: PNote): String {
 
 /** Semitones above the open string for [n] in first position. */
 private fun semis(n: PNote): Int = (Pitch.midi(n) ?: 0) - Pitch.openStrings.getValue(n.string)
+
+/** The plain spot to compare with: the natural note for a sharp or flat, the normal finger for a low or high one. */
+private data class Compare(val semi: Int, val label: String, val text: String)
+
+private fun compareOf(n: PNote): Compare? {
+    if (n.isOpen) return null
+    val m = Pitch.midi(n) ?: return null
+    val t = semis(n)
+    val name = Pitch.spell(n)
+    return when (Pitch.accidental(n)) {
+        '♯' -> Pitch.name(m - 1).let {
+            Compare(t - 1, it, "$name is a half step above $it. The ring shows where $it would be; for $name your finger sits a little closer to the bridge.")
+        }
+        '♭' -> Pitch.name(m + 1).let {
+            Compare(t + 1, it, "$name is a half step below $it. The ring shows where $it would be; for $name your finger sits a little closer to the scroll.")
+        }
+        else -> {
+            val plain = PlainFingers.firstOrNull { it.first == n.finger }?.second
+            if (n.shift == null || plain == null || plain == t) null
+            else Compare(plain, "normal ${n.finger}", "The ring shows the normal ${n.finger} spot, for comparison.")
+        }
+    }
+}
 
 @Composable
 fun Fingerboard(n: PNote, modifier: Modifier) {
@@ -297,12 +337,43 @@ fun Fingerboard(n: PNote, modifier: Modifier) {
 
         // Where the other fingers sit on this string: faint rings, for the shape of the hand.
         val r = minOf(14.dp.toPx(), w * 0.05f)
+        val compare = compareOf(n)
         if (!n.isOpen) PlainFingers.forEach { (_, semi) ->
-            if (semi != target) drawCircle(Color.White.copy(alpha = 0.28f), r * 0.55f, Offset(xOf(active, yOf(semi)), yOf(semi)), style = Stroke(1.5.dp.toPx()))
+            if (semi != target && semi != compare?.semi) drawCircle(Color.White.copy(alpha = 0.28f), r * 0.55f, Offset(xOf(active, yOf(semi)), yOf(semi)), style = Stroke(1.5.dp.toPx()))
+        }
+
+        val tone = stringColor(n.string)
+        val bright = lerp(tone, Color.White, 0.45f)
+        // The plain spot (natural note, or the normal finger): a hollow ring with its name, and an arrow
+        // from it to where the finger really goes, so the difference is plain to see.
+        if (compare != null) {
+            val cy = yOf(compare.semi)
+            val ty = yOf(target)
+            val x = xOf(active, cy)
+            drawCircle(bright, r * 0.9f, Offset(x, cy), style = Stroke(2.5.dp.toPx()))
+            val dir = if (ty > cy) 1f else -1f
+            val from = cy + dir * (r * 0.9f + 3.dp.toPx())
+            val to = ty - dir * (r + 4.dp.toPx())
+            if ((to - from) * dir > 4.dp.toPx()) {
+                val ax = x + r * 1.5f
+                drawLine(bright, Offset(ax, from), Offset(ax, to), 2.dp.toPx(), StrokeCap.Round)
+                val head = 5.dp.toPx()
+                drawLine(bright, Offset(ax, to), Offset(ax - head, to - dir * head), 2.dp.toPx(), StrokeCap.Round)
+                drawLine(bright, Offset(ax, to), Offset(ax + head, to - dir * head), 2.dp.toPx(), StrokeCap.Round)
+            }
+            drawLabel(
+                measurer, compare.label, Offset(cx + half(cy) + 10.dp.toPx(), cy),
+                labelStyle.copy(fontSize = 14.sp), rightAlign = false,
+            )
+        }
+        if (!n.isOpen) Pitch.spell(n)?.let { name ->
+            drawLabel(
+                measurer, name, Offset(cx + half(yOf(target)) + 10.dp.toPx(), yOf(target)),
+                labelStyle.copy(color = lerp(tone, Color.Black, 0.25f), fontWeight = FontWeight.Bold, fontSize = 16.sp), rightAlign = false,
+            )
         }
 
         // The note: a glowing dot with the finger number (open strings: a ring on the nut, "0").
-        val tone = stringColor(n.string)
         val at = if (n.isOpen) Offset(xOf(active, nutY), nutY + r * 1.3f) else Offset(xOf(active, yOf(target)), yOf(target))
         drawCircle(
             Brush.radialGradient(listOf(tone.copy(alpha = 0.55f * pulse), tone.copy(alpha = 0f)), center = at, radius = r * 2.6f),
