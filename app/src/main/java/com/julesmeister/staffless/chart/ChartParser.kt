@@ -183,7 +183,9 @@ object ChartParser {
         var pendingOpen = false
         val order = mutableListOf<Item>()
 
-        for (m in token.findAll(body)) {
+        // AIs sometimes tack an accent or bow mark on a note ("E4^ 1½"). The chart has no symbol for it, so
+        // drop it; a space keeps every column where it was.
+        for (m in token.findAll(body.replace('^', ' ').replace('>', ' '))) {
             val txt = m.value
             when {
                 txt == "(" -> pendingOpen = true
@@ -212,7 +214,7 @@ object ChartParser {
                     lastItem = item
                     order += item
                     if (txt.startsWith("[")) {
-                        val total = groupSlots(txt, c.toFloat(), label, warnings).sumOf { it.len.toDouble() }.toFloat()
+                        val total = groupSlots(txt, c.toFloat(), label, mutableListOf()).sumOf { it.len.toDouble() }.toFloat()
                         coveredUntil = c + kotlin.math.ceil(total - 0.02f).toInt().coerceAtLeast(1)
                     }
                 }

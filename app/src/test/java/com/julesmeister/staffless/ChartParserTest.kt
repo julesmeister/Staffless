@@ -24,6 +24,15 @@ class ChartParserTest {
         assertEquals(listOf('L', 'L', null, 'H'), c.bars[0].spans.map { it.note?.shift })
     }
 
+    @Test fun accentMarksAreIgnoredAndGroupsWarnOnce() {
+        // As an AI wrote Swan Lake bar 12: a ^ after the note, the length after a space.
+        val c = ChartParser.parse(row("BAR", "1", "2", "3", "4") + "\n" + row("12", "E1", "E0", "[E4^ 1½ E4 ½]", ""))
+        assertEquals(emptyList<String>(), c.warnings)
+        assertEquals(listOf(1f, 1f, 1.5f, 0.5f), c.bars.single().spans.map { it.len })
+        val bad = ChartParser.parse(row("BAR", "1", "2", "3", "4") + "\n" + row("1", "[E4 E2]", "", "E1", "E1"))
+        assertEquals(1, bad.warnings.count { "needs a length" in it })
+    }
+
     @Test fun exampleParsesWithoutWarnings() {
         val c = ChartParser.parse(Samples.exampleSource)
         assertEquals(emptyList<String>(), c.warnings)

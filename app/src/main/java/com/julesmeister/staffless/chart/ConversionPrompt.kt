@@ -48,7 +48,8 @@ SYMBOLS
 - * pause (fermata)
 - ( ) slur, only where printed. A curve joining the SAME note is a tie: use - instead.
 - ↓ ↑ on a line above the note, only where printed.
-- For 16ths, dotted notes and triplets, use [ ] with each length in beats: [G0¾ G1¼]
+- For 16ths, dotted notes and triplets, use [ ] with each length in beats, written right after the note: [G0¾ G1¼], [E4 1½ E4½]
+- No other marks: no accents, ^, >, dynamics or bowing letters.
 
 FINGERS
 - Apply key signature and accidentals. An accidental lasts to the barline.
