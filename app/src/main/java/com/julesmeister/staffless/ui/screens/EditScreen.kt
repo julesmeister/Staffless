@@ -91,10 +91,21 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
                 ChartText.isPrompt(text) -> "That's the prompt, not the chart. Copy the AI's answer, then paste."
                 else -> {
                     val clean = ChartText.clean(text)
-                    source = clean
+                    // The rest of a cut-off answer goes on the end instead of replacing what's there.
+                    val joined = ChartText.continueWith(source, clean)
+                    val added = joined?.let { ChartParser.parse(clean).bars.size }
+                    source = joined ?: clean
                     ChartText.title(clean)?.let { if (title.isBlank()) title = it }
-                    val bars = ChartParser.parse(clean).bars.size
-                    if (bars == 0) "Pasted, but no bars found. Is it the whole chart?" else "Pasted $bars bar${if (bars == 1) "" else "s"}."
+                    val parsed = ChartParser.parse(source).bars
+                    val bars = parsed.size
+                    when {
+                        bars == 0 -> "Pasted, but no bars found. Is it the whole chart?"
+                        added != null && ChartText.looksCutOff(text) -> "Added $added bars, $bars in all. This part looks cut off too, after bar ${parsed.last().label}."
+                        added != null -> "Added $added bars to the end, $bars in all."
+                        ChartText.looksCutOff(text) -> "Pasted $bars bar${if (bars == 1) "" else "s"}, but the answer looks cut off after bar ${parsed.last().label}. " +
+                            "Ask the AI to continue from there, then paste the rest at the end."
+                        else -> "Pasted $bars bar${if (bars == 1) "" else "s"}."
+                    }
                 }
             }
         }

@@ -26,11 +26,30 @@ class ChartParserTest {
 
     @Test fun accentMarksAreIgnoredAndGroupsWarnOnce() {
         // As an AI wrote Swan Lake bar 12: a ^ after the note, the length after a space.
-        val c = ChartParser.parse(row("BAR", "1", "2", "3", "4") + "\n" + row("12", "E1", "E0", "[E4^ 1½ E4 ½]", ""))
+        val c = ChartParser.parse(row("BAR", "1", "2", "3", "4") + "\n" + row("1", "E1", "E0", "[E4^ 1½ E4 ½]", ""))
         assertEquals(emptyList<String>(), c.warnings)
         assertEquals(listOf(1f, 1f, 1.5f, 0.5f), c.bars.single().spans.map { it.len })
         val bad = ChartParser.parse(row("BAR", "1", "2", "3", "4") + "\n" + row("1", "[E4 E2]", "", "E1", "E1"))
         assertEquals(1, bad.warnings.count { "needs a length" in it })
+    }
+
+    @Test fun incompleteBarsShowWhatIsMissing() {
+        val h = row("BAR", "1", "2", "3", "4") + "\n"
+        // A short bar: its empty beats become missing-note pills, not blank space.
+        val short = ChartParser.parse(h + row("1", "E1", "E2"))
+        assertEquals(listOf(Kind.NOTE, Kind.NOTE, Kind.MISSING), short.bars.single().spans.map { it.kind })
+        // ? is a note the AI couldn't read: it keeps its beat and is flagged.
+        val unread = ChartParser.parse(h + row("1", "E1", "?", "E2", "E3"))
+        assertEquals(Kind.MISSING, unread.bars.single().spans[1].kind)
+        assertTrue(unread.warnings.any { "marked ?" in it })
+        // Bars skipped in the numbering are named, in runs.
+        val skipped = ChartParser.parse(h + listOf(1, 2, 5, 6, 8).joinToString("\n") { row("$it", "E1", "E1", "E1", "E1") })
+        assertTrue(skipped.warnings.contains("Bars 3–4, 7 are missing."))
+        val late = ChartParser.parse(h + row("16", "E1", "E1", "E1", "E1"))
+        assertTrue(late.warnings.contains("The chart starts at bar 16. Bars 1–15 are missing, or are rests."))
+        // A pickup's empty start stays plain space.
+        val p = ChartParser.parse(h + row("P", "", "", "", "D0"))
+        assertEquals(Kind.GAP, p.bars.single().spans[0].kind)
     }
 
     @Test fun exampleParsesWithoutWarnings() {

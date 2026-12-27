@@ -6,7 +6,8 @@ data class PNote(val string: Char, val finger: Int, val shift: Char?) {
     val label: String get() = "$string$finger${shift ?: ""}"
 }
 
-enum class Kind { NOTE, REST, FERMATA, GAP }
+/** GAP: silence before a pickup. MISSING: a beat the chart should fill but doesn't, or a note marked ? as unreadable. */
+enum class Kind { NOTE, REST, FERMATA, GAP, MISSING }
 
 /** One visual block in a bar: a note (holds already merged in), rest, fermata or empty gap. */
 data class Span(

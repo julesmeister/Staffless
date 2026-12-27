@@ -46,6 +46,7 @@ SYMBOLS
 - - keep holding (also over ties and barlines)
 - . wait (rest)
 - * pause (fermata)
+- ? a note you can't read. Never guess.
 - ( ) slur, only where printed. A curve joining the SAME note is a tie: use - instead.
 - ↓ ↑ on a line above the note, only where printed.
 - For 16ths, dotted notes and triplets, use [ ] with each length in beats, written right after the note: [G0¾ G1¼], [E4 1½ E4½]
@@ -62,4 +63,7 @@ CHECK BEFORE ANSWERING
 - Zoom in on the image if you can.
 - Every bar adds up to the time signature.
 - No bar is skipped.
-- If a note is unreadable or a page is cut off, say which bar. Never guess."""
+- Anything you're unsure of goes INSIDE the code block on its own line starting NOTE:, never only in your reply.
+  NOTE: no final barline after bar 29, the piece may go on to another page
+  NOTE: bar 12 beat 3 is smudged
+- If the answer gets too long, stop at the end of a bar and add NOTE: continue from bar N. Never stop mid-bar."""

@@ -107,6 +107,8 @@ private fun AppContent(
                 text.isNullOrBlank() -> Toast.makeText(context, "The clipboard is empty. Copy the AI's chart first.", Toast.LENGTH_LONG).show()
                 com.julesmeister.staffless.chart.ChartText.isPrompt(text) ->
                     Toast.makeText(context, "That's the prompt, not the chart. Copy the AI's answer, then paste.", Toast.LENGTH_LONG).show()
+                com.julesmeister.staffless.chart.ChartText.looksCutOff(text) ->
+                    Toast.makeText(context, "The AI's answer looks cut off. Ask it to continue, then paste the rest at the end.", Toast.LENGTH_LONG).show()
             }
             val chart = text?.takeUnless { com.julesmeister.staffless.chart.ChartText.isPrompt(it) }
             dest = Dest(Where.Edit, null, chart?.let(com.julesmeister.staffless.chart.ChartText::clean))

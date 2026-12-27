@@ -450,7 +450,7 @@ private fun MelodyRibbon(chart: com.julesmeister.staffless.chart.Chart, modifier
             val w = size.width * s.len / total
             val c = when {
                 s.kind == com.julesmeister.staffless.chart.Kind.NOTE && s.note != null -> com.julesmeister.staffless.ui.chart.stringColor(s.note.string)
-                s.kind == com.julesmeister.staffless.chart.Kind.GAP -> androidx.compose.ui.graphics.Color.Transparent
+                s.kind == com.julesmeister.staffless.chart.Kind.GAP || s.kind == com.julesmeister.staffless.chart.Kind.MISSING -> androidx.compose.ui.graphics.Color.Transparent
                 else -> rest
             }
             // A held note carried across a barline reads as one stripe.

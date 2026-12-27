@@ -28,6 +28,10 @@ fun explain(s: Span): Explanation = when (s.kind) {
         listOf(Fact("How long", "Up to you or your teacher. A recording helps.")), s,
     )
     Kind.GAP -> Explanation("Empty beat", "Nothing to play here yet.", emptyList(), s)
+    Kind.MISSING -> Explanation(
+        "Missing note", "The chart doesn't say what to play here. Check the sheet, or send the AI the fix-up request from the settings menu.",
+        listOf(Fact("Length", beatsText(s.len))), s,
+    )
 }
 
 private fun explainNote(s: Span, n: PNote): Explanation {

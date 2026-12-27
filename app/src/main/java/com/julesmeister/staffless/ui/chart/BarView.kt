@@ -199,6 +199,18 @@ internal fun spanWidths(spans: List<Span>, total: Dp, min: Dp): List<Dp> {
 private fun SpanView(s: Span, compact: Boolean, modifier: Modifier, onExplain: ((Explanation) -> Unit)?, fingerSp: Float?) {
     when (s.kind) {
         Kind.GAP -> Box(modifier.fillMaxHeight())
+        // A hole in the chart: a soft rose pill with a question mark, the colour of the double-check card.
+        Kind.MISSING -> Box(modifier.fillMaxHeight().padding(PillInset), contentAlignment = Alignment.Center) {
+            val shape = RoundedCornerShape(18.dp)
+            Box(
+                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f), shape)
+                    .explainOnTap(onExplain, shape) { explain(s) }
+                    .semantics { contentDescription = "missing note" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("?", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.6f))
+            }
+        }
         Kind.REST -> Box(modifier.fillMaxHeight().padding(3.dp).explainOnTap(onExplain, RoundedCornerShape(18.dp)) { explain(s) }, contentAlignment = Alignment.Center) {
             val c = MaterialTheme.colorScheme.outline
             Box(

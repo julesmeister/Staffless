@@ -14,10 +14,11 @@ object ChartParser {
 
     private val labelRe = Regex("""^\s*(P|\d{1,3}[A-Za-z]?)(?=\s|$)""")
     private val token = Regex("""\[[^\]]*]|[()]|[GDAE][0-4][LH]?|[-–—.*]|\S""")
+    private val aiNote = Regex("""^\**\s*NOTES?\s*\**\s*:\s*\**\s*(.+)$""", RegexOption.IGNORE_CASE)
     private val noteRe = Regex("""^([GDAE])([0-4])([LH])?$""")
-    private val groupItem = Regex("""([GDAE][0-4][LH]?|[-–—.*])\s*((?:\d+)?(?:[¼½¾⅓⅔⅙⅛]|\.\d+|\d*\.\d+|/\d+)?)""")
+    private val groupItem = Regex("""([GDAE][0-4][LH]?|[-–—.*?])\s*((?:\d+)?(?:[¼½¾⅓⅔⅙⅛]|\.\d+|\d*\.\d+|/\d+)?)""")
 
-    private enum class SK { NOTE, REST, FERMATA, HOLD }
+    private enum class SK { NOTE, REST, FERMATA, HOLD, MISSING }
     private class Slot(val kind: SK, val note: PNote?, val start: Float, val len: Float) {
         var open = false
         var close = false
@@ -54,6 +55,9 @@ object ChartParser {
             val line = raw.trimEnd()
             if (line.isBlank() || line.trim().startsWith("```") || ChartText.isTitleLine(line)) continue
             val t = line.trim()
+            // The AI's own remarks ("NOTE: bar 30 onward may be on another page") go on the double-check list.
+            val remark = aiNote.find(t)
+            if (remark != null) { warnings += "AI note: ${remark.groupValues[1].trim()}"; continue }
             if (isHeader(t)) {
                 sawHeader = true
                 val n = Regex("""\d+""").findAll(t).count()
@@ -116,6 +120,7 @@ object ChartParser {
                     }
                     SK.REST -> spans += SB(Kind.REST, s.len).also { if (s.close) inSlur = false }
                     SK.FERMATA -> spans += SB(Kind.FERMATA, s.len)
+                    SK.MISSING -> spans += SB(Kind.MISSING, s.len)
                     SK.NOTE -> {
                         val sb = SB(Kind.NOTE, s.len, s.note, fermata = s.fermata)
                         if (s.open) { inSlur = true; sb.slurStart = true }
@@ -125,7 +130,7 @@ object ChartParser {
                     }
                 }
                 spans.lastOrNull { it.kind == Kind.NOTE }?.let { lastSpan = it }
-                if (spans.lastOrNull()?.kind == Kind.REST || spans.lastOrNull()?.kind == Kind.FERMATA) lastSpan = null
+                if (spans.lastOrNull()?.kind in setOf(Kind.REST, Kind.FERMATA, Kind.MISSING)) lastSpan = null
             }
             if (!pickup && beats - cursor > 0.02f) spans += SB(Kind.GAP, beats - cursor)
 
@@ -145,12 +150,16 @@ object ChartParser {
                 warnings += "Pickup bar has ${formatBeats(total)} beats, more than $beats."
             }
             if (!pickup && total == 0f) warnings += "Bar $label is empty."
+            // A short bar has holes: show them as missing, not as plain space, so they're easy to spot.
+            if (!pickup && total < beats - 0.02f) spans.forEach { if (it.kind == Kind.GAP) it.kind = Kind.MISSING }
+            if (slots.any { it.kind == SK.MISSING }) warnings += "Bar $label has a note marked ? (couldn't be read)."
 
             allBuilders += spans
             bars += Bar(label, pickup, emptyList(), pendingBefore, total) // spans filled in below
             pendingBefore = mutableListOf()
         }
         if (inSlur) warnings += "A slur ( was opened but never closed )."
+        warnings += missingBars(bars.map { it.label })
         if (bars.isEmpty()) warnings += "No bars found. Each bar needs a label like 1, 2 or P at the start of its line."
         // Freeze after all cross-bar flags (contToNext) are known.
         val defaults = defaultShifts(intro)
@@ -196,7 +205,7 @@ object ChartParser {
                 }
                 txt == "*" && lastItem != null && lastItem.end == m.range.first && noteRe.matches(lastItem.text) -> fermataOn += lastItem
                 else -> {
-                    val valid = txt.startsWith("[") || noteRe.matches(txt) || txt in setOf("-", "–", "—", ".", "*")
+                    val valid = txt.startsWith("[") || noteRe.matches(txt) || txt in setOf("-", "–", "—", ".", "*", "?")
                     if (!valid) { warnings += "Bar $label: couldn't read \"$txt\"."; continue }
                     val item = Item(txt, m.range.first, m.range.last + 1)
                     var c = (item.pos / COL_W).coerceAtLeast(coveredUntil)
@@ -251,6 +260,7 @@ object ChartParser {
             n != null -> Slot(SK.NOTE, PNote(n.groupValues[1][0], n.groupValues[2].toInt(), n.groupValues[3].firstOrNull()), start, len)
             sym == "." -> Slot(SK.REST, null, start, len)
             sym == "*" -> Slot(SK.FERMATA, null, start, len)
+            sym == "?" -> Slot(SK.MISSING, null, start, len)
             sym in setOf("-", "–", "—") -> Slot(SK.HOLD, null, start, len)
             else -> null
         }
@@ -268,6 +278,29 @@ object ChartParser {
             if (len == null || len <= 0f) { warnings += "Bar $label: group $text needs a length after each symbol, like G0¾."; return emptyList() }
             slotFor(m.groupValues[1], at, len)?.let { out += it; at += len }
         }
+        return out
+    }
+
+    /**
+     * Bar numbers that never appear between the first and the last one, e.g. "Bars 14–16 are missing."
+     * Repeats and endings jump around, but every printed bar is still written somewhere.
+     */
+    internal fun missingBars(labels: List<String>): List<String> {
+        val nums = labels.mapNotNull { Regex("""^\d+""").find(it)?.value?.toInt() }.toSet()
+        if (nums.isEmpty()) return emptyList()
+        val out = mutableListOf<String>()
+        val first = nums.min()
+        // Most sheets number from 1; some count the pickup (P) as bar 1. A later start means bars before
+        // it are missing, or rests.
+        val expected = if (labels.any { it == "P" }) 2 else 1
+        if (first > expected) out += if (first == 2) "The chart starts at bar 2. Bar 1 is missing, or is a rest."
+            else "The chart starts at bar $first. Bars 1–${first - 1} are missing, or are rests."
+        val gone = (first..nums.max()).filter { it !in nums }
+        if (gone.isEmpty()) return out
+        val runs = mutableListOf<IntRange>()
+        for (n in gone) if (runs.isNotEmpty() && runs.last().last == n - 1) runs[runs.lastIndex] = runs.last().first..n else runs += n..n
+        val text = runs.joinToString(", ") { if (it.first == it.last) "${it.first}" else "${it.first}–${it.last}" }
+        out += if (gone.size == 1) "Bar $text is missing." else "Bars $text are missing."
         return out
     }
 
