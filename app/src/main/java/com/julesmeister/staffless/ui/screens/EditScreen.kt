@@ -63,6 +63,12 @@ import com.julesmeister.staffless.data.Sheet
 import com.julesmeister.staffless.ui.chart.BarView
 import com.julesmeister.staffless.ui.chart.MelodyBanner
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import com.julesmeister.staffless.ui.glass.liquidGlass
+import dev.chrisbanes.haze.hazeSource
 
 private val FieldShape = RoundedCornerShape(14.dp)
 
@@ -82,12 +88,23 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
     val chart = remember(source) { ChartParser.parse(source) }
     val canSave = chart.bars.isNotEmpty()
     // One short line under the buttons saying what Paste or Copy just did.
-    var notice by remember { mutableStateOf<String?>(null) }
+    // What a button just did, as a snackbar. A clear can be undone from it.
+    val snack = remember { androidx.compose.material3.SnackbarHostState() }
+    val say: (String, (() -> Unit)?) -> Unit = { msg, undo ->
+        snack.currentSnackbarData?.dismiss()
+        scope.launch {
+            val r = snack.showSnackbar(
+                msg, actionLabel = if (undo != null) "Undo" else null, withDismissAction = undo == null && msg.length > 60,
+                duration = if (undo != null || msg.length > 60) androidx.compose.material3.SnackbarDuration.Long else androidx.compose.material3.SnackbarDuration.Short,
+            )
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) undo?.invoke()
+        }
+    }
     val paste: () -> Unit = {
         scope.launch {
             val text = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }
                 ?.getItemAt(0)?.coerceToText(context)?.toString()
-            notice = when {
+            say(when {
                 text.isNullOrBlank() -> "The clipboard is empty. Copy the AI's answer first."
                 ChartText.isPrompt(text) -> "That's the prompt, not the chart. Copy the AI's answer, then paste."
                 else -> {
@@ -108,21 +125,21 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
                         else -> "Pasted $bars bar${if (bars == 1) "" else "s"}."
                     }
                 }
-            }
+            }, null)
         }
     }
     // The small copy / paste / clear buttons on each field.
     val copyText: (String, String) -> Unit = { what, text ->
         scope.launch {
             clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText("Staffless $what", text)))
-            notice = "Copied the $what."
+            say("Copied the $what.", null)
         }
     }
     val pasteTitle: () -> Unit = {
         scope.launch {
             val text = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }
                 ?.getItemAt(0)?.coerceToText(context)?.toString()?.lines()?.firstOrNull { it.isNotBlank() }?.trim()
-            if (text.isNullOrEmpty()) notice = "The clipboard is empty." else title = text
+            if (text.isNullOrEmpty()) say("The clipboard is empty.", null) else { title = text; say("Pasted the title.", null) }
         }
     }
     val copyFix: () -> Unit = {
@@ -130,18 +147,32 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
             clipboard.setClipEntry(
                 androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText("Staffless fix-up", ChartText.fixRequest(source, chart))),
             )
-            notice = "Copied. Paste it into the same AI chat, then paste its answer here."
+            say("Copied. Paste it into the same AI chat, then paste its answer here.", null)
         }
     }
 
+    // The form scrolls under its floating Save button, so the glass has something to frost.
+    val haze = dev.chrisbanes.haze.rememberHazeState()
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        // White, lifted above the floating Save button.
+        snackbarHost = {
+            androidx.compose.material3.SnackbarHost(snack, Modifier.padding(bottom = 72.dp)) { d ->
+                androidx.compose.material3.Snackbar(
+                    d, shape = RoundedCornerShape(14.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    actionColor = MaterialTheme.colorScheme.primary,
+                    dismissActionContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
         topBar = {
             TopAppBar(
                 title = { Text(if (existing == null) "Import chart" else "Edit chart", style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
-                    TextButton({ onSave(title, source) }, enabled = canSave, modifier = Modifier.padding(end = 8.dp)) { Text("Save") }
+                    GlassSave("Save", canSave, haze, Modifier.padding(end = 12.dp).height(40.dp)) { onSave(title, source) }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
@@ -150,7 +181,12 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
         BoxWithConstraints(Modifier.padding(inner).imePadding().fillMaxSize()) {
             val wide = maxWidth >= 840.dp
             val form: @Composable (Modifier) -> Unit = { m ->
-                Column(m.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+              Box(m) {
+                Column(
+                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).hazeSource(haze)
+                        .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     Text(
                         "Paste the text chart the other AI made from your sheet photo.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -158,7 +194,8 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
                     SoftField(title, { title = it }, "Title", Modifier.fillMaxWidth(), singleLine = true) {
                         FieldActions(
                             "title", title.isNotEmpty(),
-                            onCopy = { copyText("title", title) }, onPaste = pasteTitle, onClear = { title = "" },
+                            onCopy = { copyText("title", title) }, onPaste = pasteTitle,
+                            onClear = { val was = title; title = ""; say("Cleared the title.") { title = was } },
                         )
                     }
                     SoftField(
@@ -168,14 +205,13 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
                     ) {
                         FieldActions(
                             "chart text", source.isNotEmpty(),
-                            onCopy = { copyText("chart text", source) }, onPaste = paste, onClear = { source = ""; notice = null },
+                            onCopy = { copyText("chart text", source) }, onPaste = paste, onClear = { val was = source; source = ""; say("Cleared the chart text.") { source = was } },
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Tonal(if (source.isBlank()) "Paste" else "Paste over", paste)
-                        Tonal("Example") { title = title.ifBlank { "Example chart" }; source = Samples.exampleSource; notice = null }
+                        Tonal("Example") { title = title.ifBlank { "Example chart" }; source = Samples.exampleSource; say("Loaded the example chart.", null) }
                     }
-                    notice?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
                     Status(source, chart)
                     if (source.isNotBlank() && (chart.warnings.isNotEmpty() || chart.melodyIssues.isNotEmpty() || chart.bars.isEmpty())) {
                         Tonal("Copy a fix-up request for the AI", copyFix)
@@ -185,15 +221,14 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
                         Text("Preview", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         chart.bars.take(4).forEach { BarView(it, chart.beats) }
                     }
-                    Button(
-                        { onSave(title, source) },
-                        Modifier.fillMaxWidth().height(52.dp),
-                        enabled = canSave,
-                        shape = FieldShape,
-                        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-                    ) { Text("Save and view", style = MaterialTheme.typography.titleSmall) }
-                    Spacer(Modifier.height(16.dp))
+                    // Room to scroll the last lines out from under the floating button.
+                    Spacer(Modifier.height(72.dp))
                 }
+                GlassSave(
+                    "Save and view", canSave, haze,
+                    Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth().height(52.dp),
+                ) { onSave(title, source) }
+              }
             }
             if (wide) {
                 Row(Modifier.fillMaxSize()) {
@@ -255,6 +290,28 @@ private fun SoftField(
             errorIndicatorColor = Color.Transparent,
         ),
     )
+}
+
+/**
+ * Save as frosted glass with a soft tint of the theme colour: the one coloured thing on the screen,
+ * as a primary action should be. Faded until there's a chart to save.
+ */
+@Composable
+private fun GlassSave(text: String, enabled: Boolean, haze: dev.chrisbanes.haze.HazeState, modifier: Modifier, onClick: () -> Unit) {
+    val pill = RoundedCornerShape(50)
+    val cs = MaterialTheme.colorScheme
+    val ink = androidx.compose.ui.graphics.lerp(cs.primary, Color.Black, 0.25f)
+    Box(
+        modifier
+            .graphicsLayer { alpha = if (enabled) 1f else 0.5f }
+            .shadow(if (enabled) 6.dp else 0.dp, pill, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f))
+            .liquidGlass(haze, pill, carriesText = true, floating = true, sheen = false)
+            .clip(pill)
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(cs.primary.copy(alpha = 0.16f), cs.primary.copy(alpha = 0.26f))))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 18.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, style = MaterialTheme.typography.titleSmall, color = ink) }
 }
 
 /** Copy, paste and clear, as small icon buttons. Copy and clear only show when there's something there. */

@@ -4,6 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -298,11 +301,29 @@ private fun SheetCard(sheet: Sheet, selected: Boolean, onOpen: () -> Unit, onDel
         ) {
             // Title row: name on the left, the menu lined up with it.
             Row(verticalAlignment = Alignment.CenterVertically) {
+              Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    sheet.title, Modifier.weight(1f).padding(top = 6.dp),
+                    sheet.title, Modifier.weight(1f, fill = false).padding(top = 6.dp),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
+                // Things to double-check: just the count, in a small rounded box after the title.
+                if (issues > 0) {
+                    val label = "$issues thing${if (issues == 1) "" else "s"} to check"
+                    Box(
+                        Modifier.padding(start = 8.dp, top = 6.dp).heightIn(min = 20.dp).widthIn(min = 20.dp)
+                            .background(cs.errorContainer, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp)
+                            .semantics(mergeDescendants = true) { contentDescription = label },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "$issues", style = MaterialTheme.typography.labelMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = cs.onErrorContainer,
+                        )
+                    }
+                }
+              }
                 Box {
                     IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More for ${sheet.title}", tint = cs.onSurfaceVariant) }
                     com.julesmeister.staffless.ui.AppMenu(menu, { menu = false }) {
@@ -318,10 +339,6 @@ private fun SheetCard(sheet: Sheet, selected: Boolean, onOpen: () -> Unit, onDel
                 )
                 Text(edited.toString(), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 1)
             }
-            if (issues > 0) Text(
-                "$issues thing${if (issues == 1) "" else "s"} to check",
-                Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelLarge, color = cs.error,
-            )
             // The whole tune at a glance: one stripe per note, coloured by string, as long as it lasts.
             MelodyRibbon(chart, Modifier.padding(top = 12.dp, end = 12.dp))
         }

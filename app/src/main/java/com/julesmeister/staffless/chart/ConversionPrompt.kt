@@ -45,6 +45,7 @@ SYMBOLS
 - Two symbols = half a beat each.
 - - keep holding (also over ties and barlines)
 - . wait (rest)
+- Several whole bars of rest in a row: one line, like 1-15 rest
 - * pause (fermata)
 - ? a note you can't read. Never guess.
 - ( ) slur, only where printed. A curve joining the SAME note is a tie: use - instead.

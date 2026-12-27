@@ -14,6 +14,9 @@ object ChartParser {
 
     private val labelRe = Regex("""^\s*(P|\d{1,3}[A-Za-z]?)(?=\s|$)""")
     private val token = Regex("""\[[^\]]*]|[()]|[GDAE][0-4][LH]?|[-–—.*]|\S""")
+    private val multiRest = Regex(
+        """^(?:bars?\s+)?(\d{1,3})\s*[-–—]\s*(\d{1,3})\b.*\b(wait|rest|rests|tacet|silent|silence|count)\b""", RegexOption.IGNORE_CASE,
+    )
     private val aiNote = Regex("""^\**\s*NOTES?\s*\**\s*:\s*\**\s*(.+)$""", RegexOption.IGNORE_CASE)
     private val noteRe = Regex("""^([GDAE])([0-4])([LH])?$""")
     private val groupItem = Regex("""([GDAE][0-4][LH]?|[-–—.*?])\s*((?:\d+)?(?:[¼½¾⅓⅔⅙⅛]|\.\d+|\d*\.\d+|/\d+)?)""")
@@ -44,6 +47,7 @@ object ChartParser {
         var lastSpan: SB? = null
         val allBuilders = mutableListOf<List<SB>>()
         val melodyIssues = mutableListOf<String>()
+        val restBars = mutableSetOf<Int>()
         var lastLabel: String? = null
         fun isHeader(t: String) = t.startsWith("BAR", ignoreCase = true) && t.drop(3).isNotBlank() &&
             t.drop(3).all { it.isDigit() || it.isWhitespace() }
@@ -56,6 +60,11 @@ object ChartParser {
             if (line.isBlank() || line.trim().startsWith("```") || ChartText.isTitleLine(line)) continue
             val t = line.trim()
             // The AI's own remarks ("NOTE: bar 30 onward may be on another page") go on the double-check list.
+            // "1-15  wait 15 bars": bars of rest in a row, written as one line. They're not missing.
+            multiRest.find(t)?.let { r ->
+                val a = r.groupValues[1].toInt(); val b = r.groupValues[2].toInt()
+                if (b in a..a + 500) restBars += a..b
+            }
             val remark = aiNote.find(t)
             if (remark != null) { warnings += "AI note: ${remark.groupValues[1].trim()}"; continue }
             if (isHeader(t)) {
@@ -159,7 +168,7 @@ object ChartParser {
             pendingBefore = mutableListOf()
         }
         if (inSlur) warnings += "A slur ( was opened but never closed )."
-        warnings += missingBars(bars.map { it.label })
+        warnings += missingBars(bars.map { it.label }, restBars)
         if (bars.isEmpty()) warnings += "No bars found. Each bar needs a label like 1, 2 or P at the start of its line."
         // Freeze after all cross-bar flags (contToNext) are known.
         val defaults = defaultShifts(intro)
@@ -285,8 +294,8 @@ object ChartParser {
      * Bar numbers that never appear between the first and the last one, e.g. "Bars 14–16 are missing."
      * Repeats and endings jump around, but every printed bar is still written somewhere.
      */
-    internal fun missingBars(labels: List<String>): List<String> {
-        val nums = labels.mapNotNull { Regex("""^\d+""").find(it)?.value?.toInt() }.toSet()
+    internal fun missingBars(labels: List<String>, rests: Set<Int> = emptySet()): List<String> {
+        val nums = labels.mapNotNull { Regex("""^\d+""").find(it)?.value?.toInt() }.toSet() + rests
         if (nums.isEmpty()) return emptyList()
         val out = mutableListOf<String>()
         val first = nums.min()

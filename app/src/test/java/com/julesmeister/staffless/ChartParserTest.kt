@@ -47,6 +47,9 @@ class ChartParserTest {
         assertTrue(skipped.warnings.contains("Bars 3–4, 7 are missing."))
         val late = ChartParser.parse(h + row("16", "E1", "E1", "E1", "E1"))
         assertTrue(late.warnings.contains("The chart starts at bar 16. Bars 1–15 are missing, or are rests."))
+        // Unless the AI wrote them as one line of rest, as it did for Hedwig.
+        val rested = ChartParser.parse(h + "1-15  wait 15 bars\n" + row("16", "E1", "E1", "E1", "E1"))
+        assertEquals(emptyList<String>(), rested.warnings)
         // A pickup's empty start stays plain space.
         val p = ChartParser.parse(h + row("P", "", "", "", "D0"))
         assertEquals(Kind.GAP, p.bars.single().spans[0].kind)
