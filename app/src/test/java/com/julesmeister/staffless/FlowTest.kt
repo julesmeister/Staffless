@@ -41,4 +41,24 @@ class FlowTest {
         assertTrue(req.trimEnd().endsWith("```"))
         assertTrue(req.contains(row("2", "D1", "D1", "D1", "D1")))
     }
+
+    @Test fun findsBarsThatRepeatTooMuch() {
+        val text = listOf(
+            h,
+            // Hedwig bar 91: open E seven times out of eight.
+            row("1", "E0 E0", "E0 E0", "E0 E0", "A3 E0"),
+            row("2", "A1 A2", "A1 A2", "A1 A2", "A1 A2"), // two notes back and forth
+            row("3", "A1", "A2", "A3", "E0"),
+            row("4", "A1", "A2", "A3", "E0"),
+            row("5", "A1", "A2", "A3", "E0"),
+        ).joinToString("\n")
+        assertEquals(
+            listOf(
+                "Bar 1: E0 struck 7 times out of 8.",
+                "Bar 2: A1 and A2 back and forth.",
+                "Bars 3–5: the same bar 3 times in a row.",
+            ),
+            Flow.spots(ChartParser.parse(text)),
+        )
+    }
 }
