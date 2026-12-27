@@ -315,19 +315,19 @@ private fun SheetCard(sheet: Sheet, selected: Boolean, onOpen: () -> Unit, onDel
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
-                // Things to double-check: just the count, in a small rounded box after the title.
+                // Things to double-check: just the count, white on a clear red, in a small rounded box after the title.
                 if (issues > 0) {
                     val label = "$issues thing${if (issues == 1) "" else "s"} to check"
                     Box(
                         Modifier.padding(start = 8.dp, top = 6.dp).heightIn(min = 20.dp).widthIn(min = 20.dp)
-                            .background(cs.errorContainer, RoundedCornerShape(6.dp))
+                            .background(Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xFFE5484D), androidx.compose.ui.graphics.Color(0xFFC92A33))), RoundedCornerShape(6.dp))
                             .padding(horizontal = 6.dp)
                             .semantics(mergeDescendants = true) { contentDescription = label },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             "$issues", style = MaterialTheme.typography.labelMedium,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = cs.onErrorContainer,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White,
                         )
                     }
                 }
