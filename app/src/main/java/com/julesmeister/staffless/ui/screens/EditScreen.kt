@@ -80,7 +80,7 @@ private val FieldShape = RoundedCornerShape(14.dp)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (title: String, source: String) -> Unit) {
-    var title by rememberSaveable { mutableStateOf(existing?.title ?: prefill?.let(ChartText::title) ?: "") }
+    var title by rememberSaveable { mutableStateOf(existing?.title ?: prefill?.let(ChartText::title)?.let(::capitalWords) ?: "") }
     var source by rememberSaveable { mutableStateOf(existing?.source ?: prefill ?: "") }
     val clipboard = LocalClipboard.current
     val context = LocalContext.current
@@ -113,7 +113,7 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
                     val joined = ChartText.continueWith(source, clean)
                     val added = joined?.let { ChartParser.parse(clean).bars.size }
                     source = joined ?: clean
-                    ChartText.title(clean)?.let { if (title.isBlank()) title = it }
+                    ChartText.title(clean)?.let { if (title.isBlank()) title = capitalWords(it) }
                     val parsed = ChartParser.parse(source).bars
                     val bars = parsed.size
                     when {
@@ -139,7 +139,7 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
         scope.launch {
             val text = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }
                 ?.getItemAt(0)?.coerceToText(context)?.toString()?.lines()?.firstOrNull { it.isNotBlank() }?.trim()
-            if (text.isNullOrEmpty()) say("The clipboard is empty.", null) else { title = text; say("Pasted the title.", null) }
+            if (text.isNullOrEmpty()) say("The clipboard is empty.", null) else { title = capitalWords(text); say("Pasted the title.", null) }
         }
     }
     val copyFlow: () -> Unit = {
@@ -200,7 +200,10 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
                         "Paste the text chart the other AI made from your sheet photo.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    SoftField(title, { title = it }, "Title", Modifier.fillMaxWidth(), singleLine = true) {
+                    SoftField(
+                        title, { title = capitalWords(it) }, "Title", Modifier.fillMaxWidth(), singleLine = true,
+                        keyboard = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words),
+                    ) {
                         FieldActions(
                             "title", title.isNotEmpty(),
                             onCopy = { copyText("title", title) }, onPaste = pasteTitle,
@@ -263,6 +266,13 @@ fun EditScreen(existing: Sheet?, prefill: String?, onBack: () -> Unit, onSave: (
     }
 }
 
+/** Every word starts with a capital, whatever the keyboard does: "swan lake" -> "Swan Lake". */
+internal fun capitalWords(s: String): String {
+    val b = StringBuilder(s)
+    for (i in b.indices) if (b[i].isLowerCase() && (i == 0 || b[i - 1].isWhitespace())) b.setCharAt(i, b[i].titlecaseChar())
+    return b.toString()
+}
+
 /** A filled text field with no outline and no underline: a soft rounded surface. */
 @Composable
 private fun SoftField(
@@ -272,13 +282,14 @@ private fun SoftField(
     modifier: Modifier,
     singleLine: Boolean = false,
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
+    keyboard: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
     actions: (@Composable () -> Unit)? = null,
 ) {
     val fill = MaterialTheme.colorScheme.surfaceContainer
     // One line: the buttons sit at the right end. Many lines: in the top-right corner, beside the label.
     if (!singleLine && actions != null) {
         Box(Modifier.fillMaxWidth()) {
-            SoftField(value, onChange, label, modifier, singleLine, textStyle, null)
+            SoftField(value, onChange, label, modifier, singleLine, textStyle, keyboard, null)
             Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp)) { actions() }
         }
         return
@@ -288,6 +299,7 @@ private fun SoftField(
         label = { Text(label) },
         trailingIcon = actions,
         singleLine = singleLine,
+        keyboardOptions = keyboard,
         textStyle = textStyle,
         shape = FieldShape,
         colors = TextFieldDefaults.colors(
