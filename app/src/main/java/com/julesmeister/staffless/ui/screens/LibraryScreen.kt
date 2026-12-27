@@ -66,6 +66,11 @@ import com.julesmeister.staffless.ui.glass.liquidGlass
 import com.julesmeister.staffless.ui.glass.glassCard
 import com.julesmeister.staffless.ui.glass.glassSheen
 import androidx.compose.ui.draw.shadow
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.graphics.luminance
 import com.julesmeister.staffless.ui.theme.Wordmark
 import dev.chrisbanes.haze.hazeSource
@@ -404,10 +409,23 @@ private fun FabAction(haze: dev.chrisbanes.haze.HazeState, title: String, hint: 
     }
 }
 
-/** Asks what to capture before copying the prompt. Melody is preselected: it's what this app is for. */
+/**
+ * Asks what to capture before copying the prompt. Melody is preselected: it's what this app is for.
+ * With the in-window overlay (tablet), it's a frosted panel with glass option cards; otherwise a plain dialog.
+ */
 @Composable
 private fun PartDialog(onDismiss: () -> Unit, onCopy: (Part) -> Unit) {
     var part by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Part.Melody) }
+    val overlay = com.julesmeister.staffless.ui.LocalOverlayHost.current
+    if (overlay != null) {
+        val dismiss = androidx.compose.runtime.rememberUpdatedState(onDismiss)
+        val copy = androidx.compose.runtime.rememberUpdatedState(onCopy)
+        androidx.compose.runtime.DisposableEffect(overlay) {
+            overlay.content = { h -> GlassPartPanel(h, { dismiss.value() }, { copy.value(it) }) }
+            onDispose { overlay.content = null }
+        }
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("What should the AI capture?") },
@@ -439,6 +457,76 @@ private fun PartDialog(onDismiss: () -> Unit, onCopy: (Part) -> Unit) {
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
     )
 }
+
+@Composable
+private fun GlassPartPanel(
+    haze: dev.chrisbanes.haze.HazeState,
+    onDismiss: () -> Unit,
+    onCopy: (Part) -> Unit,
+) {
+    val shown = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { shown.animateTo(1f, androidx.compose.animation.core.tween(180)) }
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
+    val cs = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }) {
+        Box(
+            Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.22f))
+                .clickable(interactionSource = null, indication = null, onClick = onDismiss),
+        )
+        val shape = RoundedCornerShape(28.dp)
+        Column(
+            Modifier.align(Alignment.Center).statusBarsPadding().navigationBarsPadding().padding(24.dp)
+                .widthIn(max = 680.dp)
+                .graphicsLayer { val k = 0.96f + 0.04f * shown.value; scaleX = k; scaleY = k }
+                .liquidGlass(haze, shape, floating = true, sheen = false).clip(shape)
+                .clickable(interactionSource = null, indication = null) {}
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "What should the AI capture?", style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+                IconButton(onDismiss) { Icon(Icons.Default.Close, "Close", tint = cs.onSurfaceVariant) }
+            }
+            Text(
+                "Tap one to copy its prompt, then give it to the AI with your sheet photo.",
+                style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp),
+            )
+            // Three cards side by side; each one copies its prompt. Melody, the usual pick, is warm orange.
+            Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Part.entries.forEach { p ->
+                    val usual = p == Part.Melody
+                    val card = RoundedCornerShape(18.dp)
+                    Box(
+                        Modifier.weight(1f).fillMaxHeight()
+                            .shadow(if (usual) 6.dp else 3.dp, card, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.16f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.16f))
+                            .liquidGlass(haze, card, carriesText = true, floating = true, sheen = false).clip(card)
+                            .background(
+                                if (usual) Brush.linearGradient(listOf(androidx.compose.ui.graphics.Color(0xFFFFCF94), androidx.compose.ui.graphics.Color(0xFFF59A4E)).map { it.copy(alpha = 0.7f) })
+                                else androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.White.copy(alpha = if (cs.surface.luminance() > 0.5f) 0.45f else 0.06f)),
+                            )
+                            .clickable(role = Role.Button, onClickLabel = "Copy the prompt") { onCopy(p) }
+                            .padding(16.dp),
+                    ) {
+                        Column(Modifier.padding(end = 22.dp)) {
+                            // Dark brown ink on the orange card, for contrast.
+                            Text(p.label, style = MaterialTheme.typography.titleMedium, color = if (usual) WarmInk else cs.onSurface)
+                            Text(p.hint, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = if (usual) WarmInk.copy(alpha = 0.8f) else cs.onSurfaceVariant)
+                        }
+                        Icon(
+                            com.julesmeister.staffless.ui.FieldIcons.Copy, null,
+                            Modifier.align(Alignment.TopEnd).size(18.dp), tint = if (usual) WarmInk else cs.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val WarmInk = androidx.compose.ui.graphics.Color(0xFF4A2408)
 
 /** Four beads in the string colours, low to high: the app's mark. */
 @Composable
