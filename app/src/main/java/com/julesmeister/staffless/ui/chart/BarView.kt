@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -263,13 +264,13 @@ private fun NoteCapsule(s: Span, n: PNote, compact: Boolean, modifier: Modifier,
                     }
                 }
             }
-            // Sharps: a neon dot floating on the note's top-left corner, outside the pill and above
+            // Sharps: a ♯ tile in a notch on the note's top-left corner, outside the pill and above
             // its neighbours. Drawn before the clip below, so nothing cuts it off. Once per note.
             .drawWithContent {
                 drawContent()
-                if (sharp) drawSharpDot(Offset(4.dp.toPx(), 4.dp.toPx()))
+                if (sharp) drawSharpDot(Offset(SharpCenter.toPx(), SharpCenter.toPx()))
             }
-            .background(fill, shape)
+            .background(fill, if (sharp) SharpNotch(shape) else shape)
             .explainOnTap(onExplain, shape) { explain(s) }
             .semantics(mergeDescendants = true) { contentDescription = desc },
     ) {
@@ -315,17 +316,53 @@ private fun NoteCapsule(s: Span, n: PNote, compact: Boolean, modifier: Modifier,
     }
 }
 
-/** A small slate-blue tile with a white, slightly raised sharp sign, centred on [c]. */
+/**
+ * The note's own shape with a rounded bite out of its top-left corner, a little larger than the
+ * sharp tile, so the tile sits in a notch with a clear gap around it instead of on top of the pill.
+ */
+private class SharpNotch(private val base: androidx.compose.ui.graphics.Shape) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ): androidx.compose.ui.graphics.Outline {
+        val pill = androidx.compose.ui.graphics.Path().apply {
+            addOutline(base.createOutline(size, layoutDirection, density))
+        }
+        val bite = with(density) {
+            val half = (SharpTile / 2 + SharpGap).toPx()
+            val c = SharpCenter.toPx()
+            androidx.compose.ui.graphics.Path().apply {
+                addRoundRect(
+                    androidx.compose.ui.geometry.RoundRect(
+                        c - half, c - half, c + half, c + half,
+                        androidx.compose.ui.geometry.CornerRadius((SharpRadius + SharpGap).toPx()),
+                    ),
+                )
+            }
+        }
+        return androidx.compose.ui.graphics.Outline.Generic(
+            androidx.compose.ui.graphics.Path.combine(androidx.compose.ui.graphics.PathOperation.Difference, pill, bite),
+        )
+    }
+}
+
+private val SharpTile = 15.dp
+private val SharpRadius = 4.dp
+private val SharpGap = 2.5.dp
+private val SharpCenter = 4.dp
+
+/** A small orange tile with a white, slightly raised sharp sign, centred on [c]. */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSharpDot(c: Offset) {
-    val side = 15.dp.toPx()
-    val r = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx())
+    val side = SharpTile.toPx()
+    val r = androidx.compose.ui.geometry.CornerRadius(SharpRadius.toPx())
     val tl = Offset(c.x - side / 2, c.y - side / 2)
     val size = androidx.compose.ui.geometry.Size(side, side)
     // Soft drop under the tile so it sits on the pill.
     drawRoundRect(Color.Black.copy(alpha = 0.22f), tl + Offset(0f, 1.dp.toPx()), size, r)
     drawRoundRect(
         androidx.compose.ui.graphics.Brush.verticalGradient(
-            listOf(Color(0xFF86A2C6), Color(0xFF5878A0)), startY = tl.y, endY = tl.y + side,
+            listOf(Color(0xFFF59A4E), Color(0xFFD9611F)), startY = tl.y, endY = tl.y + side,
         ),
         tl, size, r,
     )
@@ -336,7 +373,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSharpDot(c: Off
         for (dy in listOf(-a / 2.6f, a / 2.6f)) // two crossbars
             drawLine(col, c + o + Offset(-a, dy), c + o + Offset(a, dy), w)
     }
-    sign(Offset(0.5.dp.toPx(), 0.7.dp.toPx()), Color(0xFF9AA7B6)) // the raised edge
+    sign(Offset(0.5.dp.toPx(), 0.7.dp.toPx()), Color(0xFFB9744A)) // the raised edge
     sign(Offset.Zero, Color.White)
 }
 

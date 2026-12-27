@@ -552,7 +552,7 @@ private fun ChartGuide(chart: Chart, wide: Boolean, open: Boolean, onToggle: () 
                 }
                 KeyRow({ NotePill(Span(Kind.NOTE, 1f, PNote('A', 0, null)), Modifier.size(width = 56.dp, height = 40.dp)) }, "Light pill: open string, no finger")
                 KeyRow({ NotePill(Span(Kind.NOTE, 1f, PNote('A', 2, 'L')), Modifier.size(width = 56.dp, height = 40.dp)) }, "Line under the number: low finger. Over it: high")
-                KeyRow({ NotePill(Span(Kind.NOTE, 1f, PNote('A', 2, null)), Modifier.size(width = 56.dp, height = 40.dp)) }, "Blue ♯ tile on the corner: a sharp, like C♯ here")
+                KeyRow({ NotePill(Span(Kind.NOTE, 1f, PNote('A', 2, null)), Modifier.size(width = 56.dp, height = 40.dp)) }, "Orange ♯ tile on the corner: a sharp, like C♯ here")
                 KeyRow({ Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { BowGlyph(true, MaterialTheme.colorScheme.onSurface); BowGlyph(false, MaterialTheme.colorScheme.onSurface) } }, "Bow down, bow up")
                 KeyRow({ SlurGlyph(MaterialTheme.colorScheme.primary) }, "Bracket: play in one bow")
                 Text(

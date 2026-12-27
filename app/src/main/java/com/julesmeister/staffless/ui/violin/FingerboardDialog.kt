@@ -128,7 +128,8 @@ private fun Info(e: Explanation, n: PNote, haze: dev.chrisbanes.haze.HazeState, 
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val midi = Pitch.midi(n)
     Column(modifier.verticalScroll(rememberScrollState())) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // Room above and left: the scroll clips there, and a sharp's ♯ tile pokes out of the pill's corner.
+        Row(Modifier.padding(top = 6.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             NotePill(e.span!!, Modifier.size(width = 76.dp, height = 48.dp))
             Column(Modifier.weight(1f).padding(start = 16.dp)) {
                 Text(e.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })

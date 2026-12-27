@@ -44,7 +44,7 @@ private fun explainNote(s: Span, n: PNote): Explanation {
         facts += Fact(
             "Note",
             when (pitch.accidental(n)) {
-                '♯' -> "$name, a sharp. The blue ♯ tile on the corner of the pill marks it."
+                '♯' -> "$name, a sharp. The orange ♯ tile on the corner of the pill marks it."
                 '♭' -> "$name, a flat"
                 else -> name
             },
