@@ -50,6 +50,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.draw.clip
 import com.julesmeister.staffless.ui.screens.ViewerScreen
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 
 private enum class Where { Library, Viewer, Edit }
 private data class Dest(val where: Where, val id: String? = null, val prefill: String? = null)
@@ -158,13 +162,15 @@ private fun AppContent(
                     // Tablet landscape: library list on the left, the open chart on the right.
                     val open = sheet ?: sheets.firstOrNull()
                     val showSide = sidebarOpen || open == null
+                    // Back closes the floating library first, before leaving the app.
+                    BackHandler(enabled = showSide && open != null) { sidebarOpen = false }
                     // The library floats over the chart as a glass panel. The chart keeps its full width,
                     // so opening and closing never makes it re-fit (that took one long, visible frame).
                     val sideHaze = dev.chrisbanes.haze.rememberHazeState()
                     val overlay = androidx.compose.runtime.remember { OverlayHost() }
                     androidx.compose.runtime.CompositionLocalProvider(LocalOverlayHost provides overlay) {
                     Box(Modifier.fillMaxSize()) {
-                        Box(Modifier.fillMaxSize().hazeSource(sideHaze)) {
+                        Box(Modifier.fillMaxSize().hazeSource(sideHaze).closeOnTap(showSide && open != null) { sidebarOpen = false }) {
                             AnimatedContent(open?.id, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "detail") { id ->
                                 val s = sheets.firstOrNull { it.id == id }
                                 if (s != null) ViewerScreen(
@@ -214,3 +220,24 @@ private fun AppContent(
         }
     }
 }
+
+/**
+ * While [active], a tap here (not a scroll) runs [onTap] and is swallowed, so it only closes the
+ * floating library and doesn't also press whatever is under the finger. Drags pass through untouched.
+ */
+private fun Modifier.closeOnTap(active: Boolean, onTap: () -> Unit): Modifier =
+    if (!active) this else pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) return@awaitEachGesture
+                if (!change.pressed) {
+                    change.consume()
+                    onTap()
+                    return@awaitEachGesture
+                }
+            }
+        }
+    }
