@@ -110,7 +110,7 @@ fun FingerboardDialog(e: Explanation, haze: dev.chrisbanes.haze.HazeState, onHea
                 if (wide) {
                     Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                         Fingerboard(n, Modifier.width(300.dp).height(boardH))
-                        Info(e, n, haze, onHear, onDismiss, Modifier.weight(1f).height(boardH))
+                        Info(e, n, haze, onHear, onDismiss, Modifier.weight(1f).height(boardH).verticalScroll(rememberScrollState()))
                     }
                 } else {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -127,7 +127,9 @@ fun FingerboardDialog(e: Explanation, haze: dev.chrisbanes.haze.HazeState, onHea
 private fun Info(e: Explanation, n: PNote, haze: dev.chrisbanes.haze.HazeState, onHear: () -> Unit, onClose: () -> Unit, modifier: Modifier) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val midi = Pitch.midi(n)
-    Column(modifier.verticalScroll(rememberScrollState())) {
+    // The caller scrolls it: on its own beside the board, or with the board on narrow screens
+    // (two scrolls in the same direction, one inside the other, would crash).
+    Column(modifier) {
         // Room above and left: the scroll clips there, and a sharp's ♯ tile pokes out of the pill's corner.
         Row(Modifier.padding(top = 6.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             NotePill(e.span!!, Modifier.size(width = 76.dp, height = 48.dp))

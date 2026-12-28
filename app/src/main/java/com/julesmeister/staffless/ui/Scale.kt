@@ -26,12 +26,18 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.font.FontWeight
 import com.julesmeister.staffless.ui.glass.glassSheen
 
-/** How big the whole app draws. Smaller fits more bars on screen. */
-enum class UiSize(val label: String, val factor: Float) {
-    Small("Small", 0.6f),
-    Medium("Medium", 0.72f),
-    Large("Large", 0.88f),
+/**
+ * How big the whole app draws. Smaller fits more bars on screen. A phone draws larger than a
+ * tablet at the same setting: its screen is small and held close, and it shows one bar a line anyway.
+ */
+enum class UiSize(val label: String, val factor: Float, val phoneFactor: Float) {
+    Small("Small", 0.6f, 0.8f),
+    Medium("Medium", 0.72f, 0.9f),
+    Large("Large", 0.88f, 1f),
 }
+
+/** Phones: the shorter side of the screen is under 600 dp. */
+fun isPhone(smallestWidthDp: Int): Boolean = smallestWidthDp < 600
 
 class UiSizeState(val size: UiSize, val set: (UiSize) -> Unit)
 

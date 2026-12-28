@@ -190,6 +190,8 @@ fun LibraryScreen(
             Text("Staffless", modifier = Modifier.semantics { heading() })
         }
     }
+    // A Box around everything, so the frosted "What should the AI capture?" panel can cover the whole screen.
+    Box(Modifier.fillMaxSize()) {
     androidx.compose.material3.Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection),
         containerColor = bg,
@@ -265,7 +267,8 @@ fun LibraryScreen(
     }
     }
 
-    if (choosingPart) PartDialog(onDismiss = { choosingPart = false }, onCopy = { choosingPart = false; onCopyPrompt(it) })
+    if (choosingPart) PartDialog(haze, onDismiss = { choosingPart = false }, onCopy = { choosingPart = false; onCopyPrompt(it) })
+    }
 
     toDelete?.let { s ->
         AlertDialog(
@@ -412,12 +415,12 @@ private fun FabAction(haze: dev.chrisbanes.haze.HazeState, title: String, hint: 
 }
 
 /**
- * Asks what to capture before copying the prompt. Melody is preselected: it's what this app is for.
- * With the in-window overlay (tablet), it's a frosted panel with glass option cards; otherwise a plain dialog.
+ * Asks what to capture before copying the prompt: a frosted panel with a glass card per choice.
+ * On the tablet it goes in the window-wide overlay (above the floating library); on a phone it covers
+ * the library list here, blurring it through [haze].
  */
 @Composable
-private fun PartDialog(onDismiss: () -> Unit, onCopy: (Part) -> Unit) {
-    var part by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Part.Melody) }
+private fun PartDialog(haze: dev.chrisbanes.haze.HazeState, onDismiss: () -> Unit, onCopy: (Part) -> Unit) {
     val overlay = com.julesmeister.staffless.ui.LocalOverlayHost.current
     if (overlay != null) {
         val dismiss = androidx.compose.runtime.rememberUpdatedState(onDismiss)
@@ -428,36 +431,7 @@ private fun PartDialog(onDismiss: () -> Unit, onCopy: (Part) -> Unit) {
         }
         return
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("What should the AI capture?") },
-        containerColor = com.julesmeister.staffless.ui.dialogColor(),
-        tonalElevation = 0.dp,
-        shape = RoundedCornerShape(24.dp),
-        text = {
-            Column(Modifier.selectableGroup()) {
-                Part.entries.forEach { p ->
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (p == part) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
-                            .selectable(selected = p == part, role = Role.RadioButton) { part = p }
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        androidx.compose.material3.RadioButton(selected = p == part, onClick = null)
-                        Column(Modifier.padding(start = 12.dp)) {
-                            Text(p.label, style = MaterialTheme.typography.titleMedium)
-                            Text(p.hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton({ onCopy(part) }) { Text("Copy prompt") } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
-    )
+    GlassPartPanel(haze, onDismiss, onCopy)
 }
 
 @Composable
@@ -496,13 +470,12 @@ private fun GlassPartPanel(
                 "Tap one to copy its prompt, then give it to the AI with your sheet photo.",
                 style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp),
             )
-            // Three cards side by side; each one copies its prompt. Melody, the usual pick, is warm orange.
-            Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Part.entries.forEach { p ->
+            // One card per choice; each copies its prompt. Melody, the usual pick, is warm orange.
+            val optionCard: @Composable (Part, Modifier) -> Unit = { p, m ->
                     val usual = p == Part.Melody
                     val card = RoundedCornerShape(18.dp)
                     Box(
-                        Modifier.weight(1f).fillMaxHeight()
+                        m
                             .shadow(if (usual) 6.dp else 3.dp, card, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.16f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.16f))
                             .liquidGlass(haze, card, carriesText = true, floating = true, sheen = false).clip(card)
                             .background(
@@ -521,6 +494,18 @@ private fun GlassPartPanel(
                             com.julesmeister.staffless.ui.FieldIcons.Copy, null,
                             Modifier.align(Alignment.TopEnd).size(18.dp), tint = if (usual) com.julesmeister.staffless.ui.glass.WarmInk else cs.onSurfaceVariant,
                         )
+                    }
+            }
+            androidx.compose.foundation.layout.BoxWithConstraints {
+                if (maxWidth >= 520.dp) {
+                    // Side by side, all the same height.
+                    Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Part.entries.forEach { optionCard(it, Modifier.weight(1f).fillMaxHeight()) }
+                    }
+                } else {
+                    // A phone: one above the other, full width.
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Part.entries.forEach { optionCard(it, Modifier.fillMaxWidth()) }
                     }
                 }
             }

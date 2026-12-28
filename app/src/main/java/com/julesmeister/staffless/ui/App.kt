@@ -65,6 +65,7 @@ private val DestSaver = listSaver<Dest, Any?>(
 
 /** Width from which the library sits beside the open chart (tablets in landscape). */
 private val TwoPaneWidth = 840.dp
+private val TwoPaneHeight = 560.dp
 
 @Composable
 fun StaffApp(vm: SheetsViewModel = viewModel()) {
@@ -79,8 +80,10 @@ fun StaffApp(vm: SheetsViewModel = viewModel()) {
     val sizeState = UiSizeState(uiSize) { uiSize = it; prefs.edit().putString("uiSize", it.name).apply() }
     // The size setting scales everything at once by drawing with a smaller density.
     val base = androidx.compose.ui.platform.LocalDensity.current
+    val phone = isPhone(androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp)
+    val factor = if (phone) uiSize.phoneFactor else uiSize.factor
     androidx.compose.runtime.CompositionLocalProvider(
-        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density * uiSize.factor, base.fontScale),
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density * factor, base.fontScale),
         LocalUiSize provides sizeState,
     ) { AppContent(vm, sheets, clipboard, context, scope) }
 }
@@ -140,7 +143,8 @@ private fun AppContent(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        val twoPane = maxWidth >= TwoPaneWidth
+        // A phone on its side is wide but short: the floating library would cover most of the chart.
+        val twoPane = maxWidth >= TwoPaneWidth && maxHeight >= TwoPaneHeight
 
         BackHandler(enabled = dest.where == Where.Edit || (!twoPane && dest.where != Where.Library)) {
             dest = if (dest.where == Where.Edit && dest.id != null) Dest(Where.Viewer, dest.id) else Dest(Where.Library)
