@@ -14,6 +14,8 @@ Each note is a pill coloured by string (G, D, A, E), showing the finger number a
 
 The microphone button in the library opens the recorder. Record from the **Microphone**, from **This device** (only what the tablet plays, with no room noise; Android asks to share the screen, because that is how it lets apps hear device sound), or **Both**. Then edit the take: cut, silence, keep only part, fade, keep the violin's range (cuts rumble and hiss), make it louder, or learn a background noise from a quiet stretch and reduce it. Recordings are WAV files you can share.
 
+A take opens as a sheet of note pills. The notes are found by [Basic Pitch](https://github.com/spotify/basic-pitch) from Spotify (Apache 2.0; its licence ships in `app/src/main/assets/basic_pitch_LICENSE.txt`), run on the device with LiteRT and kept to one violin melody line. **Recording** and **Melody** choose what Play sounds: the take, a plain bowed tone playing the found notes, or both.
+
 ## Build
 
 Android Studio, or:

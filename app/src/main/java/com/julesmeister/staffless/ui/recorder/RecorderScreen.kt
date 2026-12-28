@@ -114,7 +114,10 @@ import com.julesmeister.staffless.audio.ClipEdit
 import com.julesmeister.staffless.audio.ClipPlayer
 import com.julesmeister.staffless.audio.HeardNote
 import com.julesmeister.staffless.audio.Live
+import com.julesmeister.staffless.audio.BasicPitch
+import com.julesmeister.staffless.audio.NoteSynth
 import com.julesmeister.staffless.audio.NoteTrack
+import com.julesmeister.staffless.ui.closeOnTap
 import com.julesmeister.staffless.audio.Pitch
 import com.julesmeister.staffless.audio.RecordingSession
 import com.julesmeister.staffless.audio.Source
@@ -302,7 +305,11 @@ fun RecorderScreen(onBack: () -> Unit) {
                 else IconButton(leaveEditor) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to recordings") }
             }
             when {
-                ed != null -> SheetEditor(ed, haze, nav, onSaved = { refresh() }, leftInset = if (showSide) 372.dp else 0.dp)
+                // The sheet keeps its full width under the floating panel, as a chart does under the library.
+                // A tap on it while the panel is open just closes the panel.
+                ed != null -> Box(Modifier.fillMaxSize().closeOnTap(showSide) { sidebarOpen = false }) {
+                    SheetEditor(ed, haze, nav, onSaved = { refresh() }, leftInset = 0.dp)
+                }
                 else -> Box(Modifier.fillMaxSize().background(bg).hazeSource(haze), contentAlignment = Alignment.Center) {
                     Text(
                         if (loading) "Opening…" else "Record something, or pick a recording.",
@@ -402,7 +409,20 @@ private fun SheetEditor(st: EditorState, haze: HazeState, nav: @Composable () ->
         playPos = null
     }
     val stopPlay = { player.stop(); playing = false }
-    val play: (Int, Int) -> Unit = { a, b -> playing = true; player.play(st.samples, a, b) { playing = false } }
+    // What Play sounds: the recording, the melody made from its notes, or both.
+    var hearRecording by rememberSaveable { mutableStateOf(true) }
+    var hearMelody by rememberSaveable { mutableStateOf(false) }
+    var melody by remember(st) { mutableStateOf<ShortArray?>(null) }
+    var mixed by remember(st) { mutableStateOf<ShortArray?>(null) }
+    val play: (Int, Int) -> Unit = { a, b ->
+        val src = when {
+            hearRecording && hearMelody -> mixed
+            hearMelody -> melody
+            hearRecording -> st.samples
+            else -> null
+        }
+        if (src != null) { playing = true; player.play(src, a, b) { playing = false } }
+    }
     // Long jobs (noise reduction on a long take) run off the main thread with a progress bar.
     val run: (String, (ShortArray, (Float) -> Unit) -> ShortArray) -> Unit = { label, job ->
         stopPlay()
@@ -417,12 +437,24 @@ private fun SheetEditor(st: EditorState, haze: HazeState, nav: @Composable () ->
 
     // The notes, found again after every edit, laid out in bars.
     var notes by remember(st) { mutableStateOf<List<HeardNote>?>(null) }
+    var finding by remember(st) { mutableFloatStateOf(0f) }
     LaunchedEffect(st.samples) {
         val input = st.samples
-        notes = withContext(Dispatchers.Default) { NoteTrack.detect(input) { isActive } }
+        finding = 0f
+        notes = withContext(Dispatchers.Default) {
+            // Basic Pitch hears the melody; the tuner's reading is the fallback if the model can't run.
+            BasicPitch.detect(context, input, { isActive }) { finding = it } ?: NoteTrack.detect(input) { isActive }
+        }
     }
     val total = st.samples.size
     val sheet = remember(notes, total) { notes?.let { RecordingSheet.build(it, total) } }
+    LaunchedEffect(notes) {
+        val heard = notes ?: return@LaunchedEffect
+        val rec = st.samples
+        val m = withContext(Dispatchers.Default) { NoteSynth.render(heard, rec.size) }
+        val both = withContext(Dispatchers.Default) { NoteSynth.mix(rec, m) }
+        melody = m; mixed = both
+    }
     // Loudest sample in each block of 256, for the faint sound behind the notes.
     val blocks = remember(st.samples) {
         val s = st.samples
@@ -475,7 +507,7 @@ private fun SheetEditor(st: EditorState, haze: HazeState, nav: @Composable () ->
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (sheet == null) item {
-                        Text("Finding the notes…", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 40.dp))
+                        Text(if (finding > 0f) "Finding the notes… ${(finding * 100).toInt()}%" else "Finding the notes…", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 40.dp))
                     }
                     itemsIndexed(lines) { i, line ->
                         // Extra air every four bars, like a phrase in the chart.
@@ -553,6 +585,19 @@ private fun SheetEditor(st: EditorState, haze: HazeState, nav: @Composable () ->
                     if (playing) Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
                         Box(Modifier.size(11.dp).background(LocalContentColor.current, RoundedCornerShape(2.dp)))
                     } else Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
+                }, enabled = hearRecording || (hearMelody && melody != null))
+                // Switching what's heard carries on from the same place.
+                val switchTo: () -> Unit = {
+                    val at = playPos
+                    if (playing && at != null) { stopPlay(); play(at, total) }
+                }
+                GlassChip(haze, hearRecording, "Recording", {
+                    hearRecording = !hearRecording
+                    if (!hearRecording && !hearMelody) stopPlay() else switchTo()
+                })
+                GlassChip(haze, hearMelody, if (hearMelody && melody == null) "Melody…" else "Melody", {
+                    hearMelody = !hearMelody
+                    if (!hearRecording && !hearMelody) stopPlay() else switchTo()
                 })
                 GlassChip(haze, false, "Undo", { stopPlay(); st.undo() }, enabled = st.canUndo && idle)
                 GlassChip(haze, st.dirty, "Save", {

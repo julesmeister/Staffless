@@ -31,6 +31,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
     buildFeatures { compose = true }
+    // The note-finding model is memory-mapped straight out of the APK, so it must stay uncompressed.
+    androidResources { noCompress += "tflite" }
 }
 
 dependencies {
@@ -49,6 +51,8 @@ dependencies {
     implementation(libs.haze.blur)
     // Applies Compose's bundled baseline profiles on sideloaded installs, so screens start precompiled.
     implementation(libs.androidx.profileinstaller)
+    // Runs Spotify's Basic Pitch model (assets/basic_pitch.tflite), which finds the notes in a recording.
+    implementation(libs.litert)
 
     testImplementation(libs.junit)
     debugImplementation(libs.androidx.compose.ui.tooling)

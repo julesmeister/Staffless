@@ -233,7 +233,7 @@ private fun AppContent(
  * While [active], a tap here (not a scroll) runs [onTap] and is swallowed, so it only closes the
  * floating library and doesn't also press whatever is under the finger. Drags pass through untouched.
  */
-private fun Modifier.closeOnTap(active: Boolean, onTap: () -> Unit): Modifier =
+internal fun Modifier.closeOnTap(active: Boolean, onTap: () -> Unit): Modifier =
     if (!active) this else pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)

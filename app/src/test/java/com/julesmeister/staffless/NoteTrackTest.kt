@@ -1,6 +1,8 @@
 package com.julesmeister.staffless
 
 import com.julesmeister.staffless.audio.CLIP_RATE
+import com.julesmeister.staffless.audio.HeardNote
+import com.julesmeister.staffless.audio.NoteSynth
 import com.julesmeister.staffless.audio.NoteTrack
 import com.julesmeister.staffless.audio.Pitch
 import com.julesmeister.staffless.chart.PNote
@@ -33,5 +35,32 @@ class NoteTrackTest {
         assertEquals(listOf(69, 71, 74), notes.map { it.midi })
         // The first note starts near 0.25 s.
         assertTrue("${notes[0].start}", abs(notes[0].start - CLIP_RATE / 4) < CLIP_RATE / 20)
+    }
+
+    @Test fun theMelodyPlaysBackTheNotesItWasMadeFrom() {
+        val third = CLIP_RATE / 3
+        val notes = listOf(HeardNote(third, 2 * third, 70), HeardNote(2 * third, 3 * third, 74), HeardNote(4 * third, 5 * third, 77))
+        val melody = NoteSynth.render(notes, 6 * third)
+        assertEquals(6 * third, melody.size)
+        assertEquals(listOf(70, 74, 77), NoteTrack.detect(melody).map { it.midi })
+    }
+
+    @Test fun hearsATuneThroughNoise() {
+        // A recording off a speaker: the tune with hiss over it, which the tuner's strict reading turns away.
+        val rnd = java.util.Random(7)
+        fun tone(midi: Int, secs: Double) = ShortArray((secs * CLIP_RATE).toInt()) {
+            (6000 * sin(2 * PI * Pitch.hz(midi) * it / CLIP_RATE) + 2500 * rnd.nextGaussian()).toInt().toShort()
+        }
+        val notes = NoteTrack.detect(tone(70, 0.5) + tone(74, 0.5) + tone(77, 0.5))
+        assertEquals(listOf(70, 74, 77), notes.map { it.midi })
+    }
+
+    @Test fun aWeakFundamentalIsNotReadAnOctaveUp() {
+        // Off a small speaker the played note is faint and its octave strong.
+        fun tone(midi: Int, secs: Double) = ShortArray((secs * CLIP_RATE).toInt()) {
+            val w = 2 * PI * Pitch.hz(midi) * it / CLIP_RATE
+            (2000 * sin(w) + 7000 * sin(2 * w) + 2500 * sin(3 * w)).toInt().toShort()
+        }
+        assertEquals(listOf(74, 75), NoteTrack.detect(tone(74, 0.5) + tone(75, 0.5)).map { it.midi })
     }
 }
