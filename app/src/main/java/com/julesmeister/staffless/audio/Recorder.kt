@@ -36,7 +36,7 @@ enum class Source(val label: String, val detail: String) {
 }
 
 /** The recording in progress, for the screen to show. [hz] is the note heard now, if any. */
-data class Live(val source: Source, val seconds: Double, val peaks: List<Float>, val hz: Double? = null)
+data class Live(val source: Source, val seconds: Double, val peaks: List<Float>, val hz: Double? = null, val paused: Boolean = false)
 
 /** Shared between the recording service and the screen. */
 object RecordingSession {
@@ -64,6 +64,11 @@ object RecordingSession {
     fun stop(context: Context) {
         context.startService(Intent(context, RecordService::class.java).setAction(RecordService.STOP))
     }
+
+    /** Pause or carry on: nothing is written while paused, so the take just skips that stretch. */
+    fun pause(context: Context, on: Boolean) {
+        context.startService(Intent(context, RecordService::class.java).setAction(if (on) RecordService.PAUSE else RecordService.RESUME))
+    }
 }
 
 /**
@@ -72,14 +77,26 @@ object RecordingSession {
  */
 class RecordService : Service() {
     @Volatile private var running = false
+    @Volatile private var paused = false
     private var thread: Thread? = null
     private var projection: MediaProjection? = null
+    private var source = Source.MIC
+    /** Floats over other apps while device sound records, if allowed. */
+    private var bubble: RecordBubble? = null
+    private val main = Handler(Looper.getMainLooper())
+    /** Recorded time, for the notification's clock. */
+    @Volatile private var recordedSeconds = 0.0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == STOP) { finish(); return START_NOT_STICKY }
+        when (intent?.action) {
+            STOP -> { finish(); return START_NOT_STICKY }
+            PAUSE, RESUME -> { if (running) setPaused(intent.action == PAUSE); return START_NOT_STICKY }
+        }
         if (running) return START_NOT_STICKY
+        paused = false
+        recordedSeconds = 0.0
         val source = runCatching { Source.valueOf(intent?.getStringExtra("source") ?: "") }.getOrDefault(Source.MIC)
 
         var type = 0
@@ -103,6 +120,9 @@ class RecordService : Service() {
             }, Handler(Looper.getMainLooper()))
             projection = mp
         }
+
+        this.source = source
+        if (source != Source.MIC) bubble = RecordBubble(this, onPause = { setPaused(!paused) }, onStop = { finish() }).also { it.show() }
 
         val file = File(RecordingSession.dir(this), "Recording ${SimpleDateFormat("yyyy-MM-dd HH.mm.ss", Locale.US).format(Date())}.wav")
         running = true
@@ -170,6 +190,11 @@ class RecordService : Service() {
                     n = dev!!.read(hop, 0, hop.size)
                     if (n <= 0) continue
                 }
+                if (paused) {
+                    RecordingSession.liveFlow.value = RecordingSession.liveFlow.value?.copy(hz = null, paused = true)
+                        ?: Live(source, total.toDouble() / CLIP_RATE, peaks.toList(), null, true)
+                    continue
+                }
                 var peak = 0
                 for (i in 0 until n) {
                     val s = hop[i].toInt()
@@ -188,7 +213,10 @@ class RecordService : Service() {
                     recent.addLast(heard); if (recent.size > 3) recent.removeFirst()
                 } else if (++quiet > 4) recent.clear()
                 val hz = if (recent.isEmpty()) null else recent.sorted()[recent.size / 2]
-                RecordingSession.liveFlow.value = Live(source, total.toDouble() / CLIP_RATE, peaks.toList(), hz)
+                val secs = total.toDouble() / CLIP_RATE
+                if (secs.toInt() != recordedSeconds.toInt()) main.post { bubble?.update(secs.toInt(), paused) }
+                recordedSeconds = secs
+                RecordingSession.liveFlow.value = Live(source, secs, peaks.toList(), hz)
             }
             if (total >= max) RecordingSession.problem.value = "Stopped at ${RecordingSession.MAX_SECONDS / 60} minutes, the longest a recording can be."
         } catch (e: Exception) {
@@ -204,8 +232,18 @@ class RecordService : Service() {
         }
     }
 
+    /** Pauses or resumes, and brings the bubble and notification up to date. Main thread. */
+    private fun setPaused(on: Boolean) {
+        paused = on
+        bubble?.update(recordedSeconds.toInt(), on)
+        RecordingSession.liveFlow.value = RecordingSession.liveFlow.value?.copy(paused = on, hz = null)
+        getSystemService(NotificationManager::class.java).notify(NOTE_ID, notification(source))
+    }
+
     private fun finish() {
         running = false
+        bubble?.hide()
+        bubble = null
         projection?.stop()
         projection = null
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -229,21 +267,33 @@ class RecordService : Service() {
         val stop = PendingIntent.getService(
             this, 1, Intent(this, RecordService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE,
         )
+        val toggle = PendingIntent.getService(
+            this, 2, Intent(this, RecordService::class.java).setAction(if (paused) RESUME else PAUSE), PendingIntent.FLAG_IMMUTABLE,
+        )
         val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
             PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE)
         }
+        val secs = recordedSeconds.toInt()
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Recording")
-            .setContentText(source.label)
+            .setContentTitle(if (paused) "Paused" else "Recording")
+            .setContentText(if (paused) "${source.label} · paused at %d:%02d".format(secs / 60, secs % 60) else source.label)
+            // While recording the notification keeps the time itself; paused, it shows where it stopped.
+            .setShowWhen(!paused)
+            .setUsesChronometer(!paused)
+            .setWhen(System.currentTimeMillis() - (recordedSeconds * 1000).toLong())
+            .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setContentIntent(open)
+            .addAction(Notification.Action.Builder(null, if (paused) "Resume" else "Pause", toggle).build())
             .addAction(Notification.Action.Builder(null, "Stop", stop).build())
             .build()
     }
 
     companion object {
         const val STOP = "stop"
+        const val PAUSE = "pause"
+        const val RESUME = "resume"
         private const val CHANNEL = "recording"
         private const val NOTE_ID = 7
     }

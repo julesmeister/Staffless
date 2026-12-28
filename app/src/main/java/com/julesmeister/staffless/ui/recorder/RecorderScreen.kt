@@ -93,6 +93,9 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.material3.FilledTonalButton
+import android.net.Uri
+import android.provider.Settings
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.snapshotFlow
 import com.julesmeister.staffless.audio.Stradi
@@ -247,9 +250,25 @@ fun RecorderScreen(onBack: () -> Unit) {
         val data = r.data
         if (r.resultCode == Activity.RESULT_OK && data != null) RecordingSession.start(context, source, r.resultCode to data)
     }
+    // Device sound plays while you're in another app, so a floating bubble shows it's recording. Android asks
+    // once for "display over other apps"; without it, the notification has the same buttons.
+    var canFloat by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    val askOverlay = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        canFloat = Settings.canDrawOverlays(context)
+        askProjection.launch(projectionManager.createScreenCaptureIntent())
+    }
+    val overlaySettings = { Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")) }
     val begin = {
+        canFloat = Settings.canDrawOverlays(context)
         if (source == Source.MIC) RecordingSession.start(context, source)
-        else askProjection.launch(projectionManager.createScreenCaptureIntent())
+        else if (!canFloat && !prefs.getBoolean("askedOverlay", false)) {
+            prefs.edit().putBoolean("askedOverlay", true).apply()
+            runCatching { askOverlay.launch(overlaySettings()) }.onFailure { askProjection.launch(projectionManager.createScreenCaptureIntent()) }
+        } else askProjection.launch(projectionManager.createScreenCaptureIntent())
+        Unit
+    }
+    val allowOverlay = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        canFloat = Settings.canDrawOverlays(context)
     }
     var micRefused by remember { mutableStateOf(false) }
     val askPerms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
@@ -284,7 +303,10 @@ fun RecorderScreen(onBack: () -> Unit) {
                     source, live,
                     onSource = { source = it; prefs.edit().putString("recordSource", it.name).apply() },
                     onRecord = record, onStop = { RecordingSession.stop(context) },
+                    onPause = { RecordingSession.pause(context, it) },
                     micRefused = micRefused,
+                    floatMissing = !canFloat,
+                    onAllowFloat = { runCatching { allowOverlay.launch(overlaySettings()) } },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
                 Text(
@@ -1017,8 +1039,8 @@ private fun BoxScope.StretchHandle(side: Alignment, samplesPerPx: Float, onDone:
 @Composable
 private fun RecordPanel(
     source: Source, live: Live?,
-    onSource: (Source) -> Unit, onRecord: () -> Unit, onStop: () -> Unit,
-    micRefused: Boolean, modifier: Modifier,
+    onSource: (Source) -> Unit, onRecord: () -> Unit, onStop: () -> Unit, onPause: (Boolean) -> Unit,
+    micRefused: Boolean, floatMissing: Boolean, onAllowFloat: () -> Unit, modifier: Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(20.dp)
@@ -1051,6 +1073,13 @@ private fun RecordPanel(
                 "Android will ask to share your screen: that's how it lets an app hear the tablet's sound. Nothing on screen is recorded. Some apps block this.",
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
             )
+            if (source != Source.MIC && floatMissing) Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Allow \"display over other apps\" to get a floating record button while you're in YouTube or another app.",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f),
+                )
+                TextButton(onAllowFloat) { Text("Allow") }
+            }
             if (micRefused) Text(
                 "Recording needs the microphone permission. Allow it in the app's settings.",
                 style = MaterialTheme.typography.bodySmall, color = cs.error, modifier = Modifier.padding(top = 6.dp),
@@ -1065,8 +1094,8 @@ private fun RecordPanel(
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).background(RecordRed, CircleShape))
-                Text("Recording · ${live.source.label}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp).weight(1f))
+                Box(Modifier.size(10.dp).background(if (live.paused) cs.outline else RecordRed, CircleShape))
+                Text("${if (live.paused) "Paused" else "Recording"} · ${live.source.label}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp).weight(1f))
                 Text(clock(live.seconds), style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace)
             }
             LiveNote(live.hz, Modifier.padding(top = 12.dp))
@@ -1088,7 +1117,14 @@ private fun RecordPanel(
                         .semantics { contentDescription = "Stop recording" },
                     contentAlignment = Alignment.Center,
                 ) { Box(Modifier.size(20.dp).background(Color.White, RoundedCornerShape(4.dp))) }
-                Text("Tap to stop", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp))
+                Text("Tap to stop", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp).weight(1f))
+                FilledTonalButton({ onPause(!live.paused) }) {
+                    if (live.paused) Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
+                    else Row(Modifier.size(18.dp), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                        repeat(2) { Box(Modifier.width(4.dp).height(13.dp).background(LocalContentColor.current, RoundedCornerShape(1.dp))) }
+                    }
+                    Text(if (live.paused) "Resume" else "Pause", Modifier.padding(start = 6.dp))
+                }
             }
         }
     }
