@@ -7,8 +7,15 @@ import com.julesmeister.staffless.audio.Pitch
 /** One block of a recording's sheet and the samples it stands for. [heard] is null for silence. */
 data class RecItem(val span: Span, val start: Int, val end: Int, val heard: HeardNote?)
 
-/** A recording laid out like a chart: bars of [RecordingSheet.BEATS] beats, each [RecordingSheet.BAR_SECONDS] long. */
-class RecSheet(val bars: List<Bar>, val items: List<List<RecItem>>)
+/**
+ * A recording laid out like a chart: bars of [RecordingSheet.BEATS] beats, each [RecordingSheet.BAR_SECONDS] long,
+ * bar 1 starting at the first note ([origin]). Whatever comes before it is one compact bar 0, when [leadIn].
+ */
+class RecSheet(val bars: List<Bar>, val items: List<List<RecItem>>, val origin: Int = 0, val leadIn: Boolean = false) {
+    /** The index in [bars] of the bar sounding at [sample]. */
+    fun barAt(sample: Int): Int =
+        if (sample < origin) 0 else ((if (leadIn) 1 else 0) + (sample - origin) / RecordingSheet.BAR_SAMPLES).coerceAtMost(bars.lastIndex)
+}
 
 /**
  * Turns the notes heard in a recording into bars, so it reads like a chart: each note a pill as long as
@@ -23,9 +30,18 @@ object RecordingSheet {
     private const val REST_SAMPLES = CLIP_RATE * 3 / 10
 
     fun build(notes: List<HeardNote>, total: Int): RecSheet {
-        // Notes and the silences between them, covering the whole recording.
+        // Bar 1 starts with the music, so silence or removed notes at the start don't leave empty bars on top.
+        val first = notes.minOfOrNull { it.start }?.coerceIn(0, total) ?: 0
+        val origin = if (first >= REST_SAMPLES) first else 0
+        val bars = ArrayList<Bar>()
+        val items = ArrayList<List<RecItem>>()
+        if (origin > 0) {
+            bars += Bar("0", false, listOf(Span(Kind.REST, BEATS.toFloat())), emptyList(), BEATS.toFloat())
+            items += listOf(RecItem(Span(Kind.REST, BEATS.toFloat()), 0, origin, null))
+        }
+        // Notes and the silences between them, covering the rest of the recording.
         val segs = ArrayList<Pair<IntRange, HeardNote?>>()
-        var at = 0
+        var at = origin
         notes.sortedBy { it.start }.forEach { n ->
             val s = n.start.coerceIn(at, total); val e = n.end.coerceIn(s, total)
             if (s > at) segs += (at until s) to null
@@ -34,12 +50,10 @@ object RecordingSheet {
         }
         if (at < total) segs += (at until total) to null
 
-        val count = maxOf(1, (total + BAR_SAMPLES - 1) / BAR_SAMPLES)
-        val bars = ArrayList<Bar>(count)
-        val items = ArrayList<List<RecItem>>(count)
+        val count = maxOf(1, (total - origin + BAR_SAMPLES - 1) / BAR_SAMPLES)
         var si = 0
         for (b in 0 until count) {
-            val b0 = b * BAR_SAMPLES
+            val b0 = origin + b * BAR_SAMPLES
             val b1 = b0 + BAR_SAMPLES
             val row = ArrayList<RecItem>()
             while (si < segs.size && segs[si].first.first < b1) {
@@ -65,6 +79,6 @@ object RecordingSheet {
             bars += Bar((b + 1).toString(), false, row.map { it.span }, emptyList(), BEATS.toFloat())
             items += row
         }
-        return RecSheet(bars, items)
+        return RecSheet(bars, items, origin, origin > 0)
     }
 }

@@ -32,7 +32,7 @@ android {
     }
     buildFeatures { compose = true }
     // The note-finding model is memory-mapped straight out of the APK, so it must stay uncompressed.
-    androidResources { noCompress += "tflite" }
+    androidResources { noCompress += listOf("tflite", "onnx") }
 }
 
 dependencies {
@@ -53,6 +53,7 @@ dependencies {
     implementation(libs.androidx.profileinstaller)
     // Runs Spotify's Basic Pitch model (assets/basic_pitch.tflite), which finds the notes in a recording.
     implementation(libs.litert)
+    implementation(libs.onnxruntime)
 
     testImplementation(libs.junit)
     debugImplementation(libs.androidx.compose.ui.tooling)

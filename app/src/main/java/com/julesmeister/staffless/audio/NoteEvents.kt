@@ -18,17 +18,26 @@ object NoteEvents {
 
     const val KEYS = 88
     const val MIDI_OFFSET = 21
-    const val ONSET_THRESHOLD = 0.5f
-    const val FRAME_THRESHOLD = 0.3f
-    /** 127.7 ms, Basic Pitch's default shortest note, in frames. */
-    const val MIN_NOTE_FRAMES = 11
+    /** A model frame, in milliseconds (256 samples at 22,050 Hz). */
+    const val FRAME_MS = 256 * 1000f / 22050
+
+    /**
+     * How the notes are drawn out of the model's output; Basic Pitch's own defaults unless changed.
+     * [onset]: how sure a note's start must be, lower splits repeated notes more readily.
+     * [frame]: how sure a sounding note must be, higher drops faint and doubtful notes.
+     * [minFrames]: the shortest note kept (11 frames is 127.7 ms).
+     */
+    data class Tuning(val onset: Float = 0.5f, val frame: Float = 0.3f, val minFrames: Int = 11)
     /** A note carries on through this many weak frames before it's taken to have ended. */
     private const val ENERGY_TOLERANCE = 11
     /** The violin: open G up to about E7. */
     const val LOWEST = 55
     const val HIGHEST = 100
 
-    fun polyphonic(frames: Array<FloatArray>, onsets: Array<FloatArray>): List<Event> {
+    fun polyphonic(frames: Array<FloatArray>, onsets: Array<FloatArray>, tuning: Tuning = Tuning()): List<Event> {
+        val onsetThreshold = tuning.onset
+        val frameThreshold = tuning.frame
+        val minNoteFrames = tuning.minFrames
         val n = frames.size
         if (n < 3) return emptyList()
         val lo = LOWEST - MIDI_OFFSET
@@ -55,7 +64,7 @@ object NoteEvents {
         val starts = ArrayList<Long>()
         for (t in 1 until n - 1) for (f in 0 until KEYS) {
             val v = on[t][f]
-            if (v >= ONSET_THRESHOLD && v > on[t - 1][f] && v > on[t + 1][f]) starts += t.toLong() * KEYS + f
+            if (v >= onsetThreshold && v > on[t - 1][f] && v > on[t + 1][f]) starts += t.toLong() * KEYS + f
         }
         starts.reverse()
 
@@ -68,11 +77,11 @@ object NoteEvents {
             var i = s + 1
             var k = 0
             while (i < n - 1 && k < ENERGY_TOLERANCE) {
-                k = if (rem[i][f] < FRAME_THRESHOLD) k + 1 else 0
+                k = if (rem[i][f] < frameThreshold) k + 1 else 0
                 i++
             }
             i -= k
-            if (i - s <= MIN_NOTE_FRAMES) continue
+            if (i - s <= minNoteFrames) continue
             for (t in s until i) {
                 rem[t][f] = 0f
                 if (f < KEYS - 1) rem[t][f + 1] = 0f
@@ -94,7 +103,7 @@ object NoteEvents {
         while (true) {
             var tm = 0
             for (t in 1 until n) if (rowMax[t] > rowMax[tm]) tm = t
-            if (rowMax[tm] <= FRAME_THRESHOLD) break
+            if (rowMax[tm] <= frameThreshold) break
             var f = 0
             for (j in 1 until KEYS) if (rem[tm][j] > rem[tm][f]) f = j
             rem[tm][f] = 0f
@@ -103,7 +112,7 @@ object NoteEvents {
             var i = tm + 1
             var k = 0
             while (i < n - 1 && k < ENERGY_TOLERANCE) {
-                k = if (rem[i][f] < FRAME_THRESHOLD) k + 1 else 0
+                k = if (rem[i][f] < frameThreshold) k + 1 else 0
                 clear(i, f)
                 i++
             }
@@ -111,12 +120,12 @@ object NoteEvents {
             i = tm - 1
             k = 0
             while (i > 0 && k < ENERGY_TOLERANCE) {
-                k = if (rem[i][f] < FRAME_THRESHOLD) k + 1 else 0
+                k = if (rem[i][f] < frameThreshold) k + 1 else 0
                 clear(i, f)
                 i--
             }
             val start = i + 1 + k
-            if (end - start <= MIN_NOTE_FRAMES) continue
+            if (end - start <= minNoteFrames) continue
             out += Event(start, end, f + MIDI_OFFSET, mean(fr, start, end, f))
         }
         return out
@@ -126,7 +135,7 @@ object NoteEvents {
      * One line of melody: the strongest notes win, a note mostly under a stronger one (an echo, a harmonic,
      * an accompanying note) is dropped, and what's left is trimmed so no two notes overlap.
      */
-    fun melody(events: List<Event>): List<Event> {
+    fun melody(events: List<Event>, tuning: Tuning = Tuning()): List<Event> {
         val kept = ArrayList<Event>()
         for (e in events.sortedByDescending { it.amplitude }) {
             val covered = kept.sumOf { maxOf(0, min(e.end, it.end) - maxOf(e.start, it.start)) }
@@ -139,7 +148,7 @@ object NoteEvents {
             var end = e.end
             if (j + 1 < kept.size) end = min(end, kept[j + 1].start)
             out.lastOrNull()?.let { if (s < it.end) s = it.end }
-            if (end - s > MIN_NOTE_FRAMES / 2) out += e.copy(start = s, end = end)
+            if (end - s > tuning.minFrames / 2) out += e.copy(start = s, end = end)
         }
         return out
     }

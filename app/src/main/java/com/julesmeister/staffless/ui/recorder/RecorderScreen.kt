@@ -3,6 +3,7 @@ package com.julesmeister.staffless.ui.recorder
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
@@ -92,6 +93,31 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
+import com.julesmeister.staffless.audio.Stradi
+import com.julesmeister.staffless.audio.HeardSound
+import com.julesmeister.staffless.audio.NoteEdits
+import androidx.compose.foundation.border
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.material3.Slider
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import com.julesmeister.staffless.audio.NoteEvents
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -193,8 +219,9 @@ fun RecorderScreen(onBack: () -> Unit) {
             loading = true
             scope.launch {
                 val s = withContext(Dispatchers.IO) { runCatching { Wav.read(f) }.getOrNull() }
+                val handSet = withContext(Dispatchers.IO) { NoteEdits.read(f) }
                 loading = false
-                editor = if (s != null) EditorState(f, s) else null
+                editor = if (s != null) EditorState(f, s, handSet) else null
                 if (s == null) Toast.makeText(context, "Couldn't read that recording.", Toast.LENGTH_LONG).show()
             }
             Unit
@@ -277,12 +304,13 @@ fun RecorderScreen(onBack: () -> Unit) {
                             onRename = { name ->
                                 val to = File(f.parentFile, safeName(name) + ".wav")
                                 if (!to.exists() && f.renameTo(to)) {
+                                    NoteEdits.fileFor(f).renameTo(NoteEdits.fileFor(to))
                                     if (ed?.file == f) editor = ed.copyTo(to)
                                     refresh()
                                 } else Toast.makeText(context, "A recording with that name already exists.", Toast.LENGTH_SHORT).show()
                             },
                             onShare = { share(context, f) },
-                            onDelete = { if (ed?.file == f) editor = null; f.delete(); refresh() },
+                            onDelete = { if (ed?.file == f) editor = null; f.delete(); NoteEdits.fileFor(f).delete(); refresh() },
                         )
                     }
                 }
@@ -354,9 +382,16 @@ fun RecorderScreen(onBack: () -> Unit) {
     }
 }
 
-/** One recording open for editing. Every edit makes a new array, so the last few can be undone. */
-private class EditorState(val file: File, initial: ShortArray) {
+/**
+ * One recording open for editing. Every edit makes a new array, so the last few can be undone; notes set by
+ * hand ([manual], used instead of the ones found) are undone along with them.
+ */
+private class EditorState(val file: File, initial: ShortArray, initialNotes: List<HeardNote>? = null) {
     var samples by mutableStateOf(initial)
+    /** Notes set by hand, or null while the found notes stand. */
+    var manual by mutableStateOf(initialNotes)
+    /** The hand-set notes as saved beside the recording. */
+    var savedNotes: List<HeardNote>? = initialNotes
     /** Selected range [first, second) of samples, or null. */
     var sel by mutableStateOf<Pair<Int, Int>?>(null)
     var head by mutableIntStateOf(0)
@@ -366,29 +401,50 @@ private class EditorState(val file: File, initial: ShortArray) {
     var busy by mutableStateOf<String?>(null)
     var progress by mutableFloatStateOf(0f)
     var noise by mutableStateOf<FloatArray?>(null)
-    private val history = ArrayDeque<ShortArray>()
+    private class Snap(val samples: ShortArray, val manual: List<HeardNote>?)
+    private val history = ArrayDeque<Snap>()
     var canUndo by mutableStateOf(false)
 
     /** The selection, or the whole recording. */
     fun range(): Pair<Int, Int> = sel ?: (0 to samples.size)
 
-    fun apply(new: ShortArray) {
-        history.addLast(samples)
-        if (history.size > 8) history.removeFirst()
-        set(new)
+    /** An edit to the sound. [notes]: the hand-set notes after it, moved along with the sound. */
+    fun apply(new: ShortArray, notes: List<HeardNote>? = manual) {
+        push()
+        set(new, notes)
     }
 
-    fun undo() { set(history.removeLastOrNull() ?: return) }
+    /** An edit to the notes only. */
+    fun editNotes(notes: List<HeardNote>?) {
+        push()
+        set(samples, notes, keepSelection = true)
+    }
 
-    private fun set(new: ShortArray) {
+    fun undo() { history.removeLastOrNull()?.let { set(it.samples, it.manual) } }
+
+    fun markSaved() {
+        saved = samples
+        savedNotes = manual
+        dirty = false
+    }
+
+    private fun push() {
+        history.addLast(Snap(samples, manual))
+        if (history.size > 12) history.removeFirst()
+    }
+
+    private fun set(new: ShortArray, notes: List<HeardNote>?, keepSelection: Boolean = false) {
         samples = new
-        dirty = new !== saved
+        manual = notes
+        dirty = new !== saved || notes != savedNotes
         canUndo = history.isNotEmpty()
-        sel = null
+        if (!keepSelection) sel = null
         head = head.coerceIn(0, new.size)
     }
 
-    fun copyTo(f: File) = EditorState(f, samples).also { it.head = head; it.dirty = dirty; it.noise = noise }
+    fun copyTo(f: File) = EditorState(f, samples, manual).also {
+        it.head = head; it.dirty = dirty; it.noise = noise; it.savedNotes = savedNotes
+    }
 }
 
 /**
@@ -438,18 +494,50 @@ private fun SheetEditor(st: EditorState, haze: HazeState, nav: @Composable () ->
     // The notes, found again after every edit, laid out in bars.
     var notes by remember(st) { mutableStateOf<List<HeardNote>?>(null) }
     var finding by remember(st) { mutableFloatStateOf(0f) }
+    // What the model heard. Running it is slow; drawing notes out of it again for new settings is quick.
+    // Basic Pitch always runs first (seconds); the violin model, if picked, follows and takes over when done.
+    val prefs = remember { context.getSharedPreferences("staffless", Context.MODE_PRIVATE) }
+    var tuning by remember { mutableStateOf(loadTuning(prefs)) }
+    var violinPicked by remember { mutableStateOf(prefs.getBoolean("violinModel", false)) }
+    fun pickViolin(on: Boolean) { violinPicked = on; prefs.edit().putBoolean("violinModel", on).apply() }
+    var quick by remember(st) { mutableStateOf<Pair<ShortArray, HeardSound?>?>(null) }
+    var violin by remember(st) { mutableStateOf<Pair<ShortArray, HeardSound>?>(null) }
+    var violinProgress by remember(st) { mutableStateOf<Float?>(null) }
+    var violinFailed by remember(st) { mutableStateOf(false) }
     LaunchedEffect(st.samples) {
         val input = st.samples
         finding = 0f
-        notes = withContext(Dispatchers.Default) {
-            // Basic Pitch hears the melody; the tuner's reading is the fallback if the model can't run.
-            BasicPitch.detect(context, input, { isActive }) { finding = it } ?: NoteTrack.detect(input) { isActive }
-        }
+        val h = withContext(Dispatchers.Default) { BasicPitch.analyze(context, input, { isActive }) { finding = it } }
+        // The tuner's reading is the fallback if the model can't run here.
+        if (h == null) notes = withContext(Dispatchers.Default) { NoteTrack.detect(input) { isActive } }
+        quick = input to h
     }
+    LaunchedEffect(st.samples, violinPicked) {
+        val input = st.samples
+        violinProgress = null
+        if (!violinPicked || violin?.first === input) return@LaunchedEffect
+        // Let Basic Pitch finish first, so there are notes to look at while this runs.
+        snapshotFlow { quick?.first === input }.first { it }
+        violinFailed = false
+        violinProgress = 0f
+        val h = withContext(Dispatchers.Default) { Stradi.analyze(context, input, { isActive }) { violinProgress = it } }
+        violinProgress = null
+        if (h != null) violin = input to h else if (isActive) violinFailed = true
+    }
+    val heard: HeardSound? = violin?.takeIf { violinPicked && it.first === st.samples }?.second
+        ?: quick?.takeIf { it.first === st.samples }?.second
+    LaunchedEffect(heard, tuning) {
+        val h = heard ?: return@LaunchedEffect
+        if (notes != null) delay(150) // let a moving slider settle
+        notes = withContext(Dispatchers.Default) { h.notes(tuning) }
+    }
+    var tuneOpen by remember { mutableStateOf(false) }
     val total = st.samples.size
-    val sheet = remember(notes, total) { notes?.let { RecordingSheet.build(it, total) } }
-    LaunchedEffect(notes) {
-        val heard = notes ?: return@LaunchedEffect
+    // Hand-set notes, when there are any, stand in for the ones found.
+    val shown = st.manual ?: notes
+    val sheet = remember(shown, total) { shown?.let { RecordingSheet.build(it, total) } }
+    LaunchedEffect(shown) {
+        val heard = shown ?: return@LaunchedEffect
         val rec = st.samples
         val m = withContext(Dispatchers.Default) { NoteSynth.render(heard, rec.size) }
         val both = withContext(Dispatchers.Default) { NoteSynth.mix(rec, m) }
@@ -470,11 +558,53 @@ private fun SheetEditor(st: EditorState, haze: HazeState, nav: @Composable () ->
 
     val sel = st.sel
     val sounding = playPos
+    // Where each bar item is on screen (by bar * 1000 + index), for selecting by dragging across them.
+    val bounds = remember(st) { HashMap<Long, Rect>() }
+    val itemAt: (Offset) -> RecItem? = itemAt@{ p ->
+        val s = sheet ?: return@itemAt null
+        var best: RecItem? = null
+        var bestD = Float.MAX_VALUE
+        for ((key, r) in bounds) {
+            val item = s.items.getOrNull((key / 1000).toInt())?.getOrNull((key % 1000).toInt()) ?: continue
+            if (item.end <= item.start) continue
+            val dx = if (p.x < r.left) r.left - p.x else if (p.x > r.right) p.x - r.right else 0f
+            val dy = if (p.y < r.top) r.top - p.y else if (p.y > r.bottom) p.y - r.bottom else 0f
+            // Between lines, the nearer line wins, as when selecting text.
+            val d = dy * 8 + dx
+            if (d < bestD) { bestD = d; best = item }
+        }
+        best
+    }
+    // The note to show stretch handles on: one note, selected on its own.
+    val single = sel?.let { r -> shown?.firstOrNull { it.start == r.first && it.end == r.second } }
+    var anchor by remember(st) { mutableStateOf<Pair<Int, Int>?>(null) }
+    var dragAt by remember { mutableStateOf<Offset?>(null) } // in root coordinates
+    val haptics = LocalHapticFeedback.current
+    val selectTo: (Offset) -> Unit = { p ->
+        val a = anchor
+        val item = itemAt(p)
+        if (a != null && item != null) st.sel = minOf(a.first, item.start) to maxOf(a.second, item.end)
+    }
+    val startDrag: (Offset) -> Unit = start@{ p ->
+        val item = itemAt(p) ?: return@start
+        stopPlay()
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        val cur = st.sel
+        // Holding a note outside the selection grows it; holding one inside starts afresh there.
+        anchor = if (cur != null && (item.end <= cur.first || item.start >= cur.second)) cur else item.start to item.end
+        dragAt = p
+        selectTo(p)
+        st.sel?.let { st.head = it.first }
+    }
     val bg = MaterialTheme.colorScheme.background
     val chromeH = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 120.dp
 
     Box(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
+            var origin by remember { mutableStateOf(Offset.Zero) }
+            val edge = with(LocalDensity.current) { 96.dp.toPx() }
+            val topEdge = with(LocalDensity.current) { chromeH.toPx() } + edge / 2
+            val viewH = with(LocalDensity.current) { maxHeight.toPx() }
             val usable = (maxWidth - leftInset - 32.dp).coerceAtLeast(240.dp)
             val perLine = barsPerLine(usable).coerceAtMost(3)
             val contentWidth = if (perLine == 1) minOf(usable, 720.dp) else usable
@@ -484,8 +614,24 @@ private fun SheetEditor(st: EditorState, haze: HazeState, nav: @Composable () ->
             val fingerSp = remember(sheet, barWidth, metrics) { sheet?.let { chartFingerSp(it.bars, barWidth, metrics, false, density) } }
             val lines = remember(sheet, perLine) { sheet?.bars?.indices?.chunked(perLine).orEmpty() }
             val listState = rememberLazyListState()
+            // Dragging a selection to the top or bottom edge scrolls the sheet, as with text.
+            LaunchedEffect(dragAt != null) {
+                while (dragAt != null) {
+                    val y = (dragAt ?: break).y - origin.y
+                    val delta = when {
+                        y < topEdge -> -(topEdge - y) / 4
+                        y > viewH - edge -> (y - (viewH - edge)) / 4
+                        else -> 0f
+                    }
+                    if (delta != 0f) {
+                        listState.scrollBy(delta)
+                        dragAt?.let(selectTo)
+                    }
+                    withFrameMillis { }
+                }
+            }
             // Follow the playback, as the chart does.
-            val nowLine = sounding?.let { it / RecordingSheet.BAR_SAMPLES / perLine }
+            val nowLine = sounding?.let { at -> sheet?.let { it.barAt(at) / perLine } }
             LaunchedEffect(nowLine) {
                 val line = nowLine ?: return@LaunchedEffect
                 val info = listState.layoutInfo
@@ -501,7 +647,13 @@ private fun SheetEditor(st: EditorState, haze: HazeState, nav: @Composable () ->
             }
             CompositionLocalProvider(LocalPlayingSpan provides glow) {
                 LazyColumn(
-                    Modifier.fillMaxSize().background(bg).hazeSource(haze),
+                    Modifier.fillMaxSize().background(bg).hazeSource(haze)
+                        .onGloballyPositioned { origin = it.positionInRoot() }
+                        .holdAndDrag(
+                            onStart = { startDrag(it + origin) },
+                            onMove = { dragAt = it + origin; selectTo(it + origin) },
+                            onEnd = { dragAt = null; anchor = null },
+                        ),
                     state = listState,
                     contentPadding = PaddingValues(start = leftInset, top = chromeH + 12.dp, bottom = 260.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -524,10 +676,16 @@ private fun SheetEditor(st: EditorState, haze: HazeState, nav: @Composable () ->
                                         // Hear a tapped note, as on the chart.
                                         if (st.sel != null && item.span.kind == Kind.NOTE) play(item.start, item.end)
                                     },
-                                    onLongPress = { item ->
-                                        if (item.end <= item.start) return@RecBar
+                                    barIndex = b,
+                                    onPlaced = { key, r -> if (r == null) bounds.remove(key) else bounds[key] = r },
+                                    stretching = single,
+                                    onStretch = { n, left, delta ->
+                                        val list = shown ?: return@RecBar
                                         stopPlay()
-                                        st.sel = sel?.let { minOf(it.first, item.start) to maxOf(it.second, item.end) } ?: (item.start to item.end)
+                                        val out = NoteEdits.stretch(list, n, left, delta, total)
+                                        st.editNotes(out)
+                                        out.firstOrNull { it.midi == n.midi && (if (left) it.end == n.end else it.start == n.start) }
+                                            ?.let { st.sel = it.start to it.end; st.head = it.start }
                                     },
                                 )
                             }
@@ -564,7 +722,7 @@ private fun SheetEditor(st: EditorState, haze: HazeState, nav: @Composable () ->
                                     var n = 1
                                     var f: File
                                     do { f = File(st.file.parentFile, "${st.file.nameWithoutExtension} (edit ${n++}).wav") } while (f.exists())
-                                    Wav.write(f, data); f
+                                    Wav.write(f, data); NoteEdits.write(f, st.manual); f
                                 }
                                 onSaved()
                                 Toast.makeText(context, "Saved as “${copy.nameWithoutExtension}”.", Toast.LENGTH_SHORT).show()
@@ -599,14 +757,20 @@ private fun SheetEditor(st: EditorState, haze: HazeState, nav: @Composable () ->
                     hearMelody = !hearMelody
                     if (!hearRecording && !hearMelody) stopPlay() else switchTo()
                 })
+                if (heard != null) GlassChip(haze, tuneOpen, "Note finding", { tuneOpen = !tuneOpen })
+                // The violin model at work: tap to stop it and keep Basic Pitch's notes.
+                violinProgress?.let { p ->
+                    GlassChip(haze, true, "Violin model ${(p * 100).toInt()}% · Stop", { pickViolin(false) },
+                        leading = { Icon(Icons.Default.Close, null, Modifier.size(18.dp)) })
+                }
                 GlassChip(haze, false, "Undo", { stopPlay(); st.undo() }, enabled = st.canUndo && idle)
                 GlassChip(haze, st.dirty, "Save", {
                     stopPlay()
                     val data = st.samples
+                    val handSet = st.manual
                     scope.launch {
-                        withContext(Dispatchers.IO) { Wav.write(st.file, data) }
-                        st.saved = data
-                        st.dirty = st.samples !== data
+                        withContext(Dispatchers.IO) { Wav.write(st.file, data); NoteEdits.write(st.file, handSet) }
+                        if (st.samples === data && st.manual == handSet) st.markSaved() else { st.saved = data; st.savedNotes = handSet }
                         onSaved()
                         Toast.makeText(context, "Saved.", Toast.LENGTH_SHORT).show()
                     }
@@ -623,6 +787,25 @@ private fun SheetEditor(st: EditorState, haze: HazeState, nav: @Composable () ->
                     val prof = st.noise!!
                     run("Reducing the background noise…") { s, p -> ClipEdit.reduceNoise(s, a, b, prof, 0.6f, p) }
                 }, enabled = idle && st.noise != null)
+            }
+            AnimatedVisibility(
+                visible = tuneOpen && heard != null,
+                modifier = Modifier.align(Alignment.End),
+                enter = fadeIn() + slideInVertically { -it / 4 },
+                exit = fadeOut() + slideOutVertically { -it / 4 },
+            ) {
+                TuningCard(
+                    haze, tuning, edited = st.manual != null,
+                    violin = violinPicked, violinState = when {
+                        violinProgress != null -> "Listening… ${((violinProgress ?: 0f) * 100).toInt()}%"
+                        violinFailed -> "Couldn't run on this device"
+                        violinPicked && violin?.first === st.samples -> "In use"
+                        else -> null
+                    },
+                    onViolin = { if (st.manual != null && it != violinPicked) st.editNotes(null); pickViolin(it) },
+                    onChange = { if (st.manual != null) st.editNotes(null); tuning = it; saveTuning(prefs, it) },
+                    onClose = { tuneOpen = false },
+                )
             }
         }
 
@@ -646,9 +829,9 @@ private fun SheetEditor(st: EditorState, haze: HazeState, nav: @Composable () ->
                 SelectionCard(
                     st, sheet, a, b, haze,
                     onHear = { stopPlay(); play(a, b) },
-                    onRemove = { stopPlay(); st.apply(ClipEdit.silence(st.samples, a, b)) },
-                    onCut = { stopPlay(); st.head = a; st.apply(ClipEdit.cut(st.samples, a, b)) },
-                    onKeep = { stopPlay(); st.head = 0; st.apply(ClipEdit.keep(st.samples, a, b)) },
+                    onRemove = { stopPlay(); st.apply(ClipEdit.silence(st.samples, a, b), st.manual?.let { NoteEdits.silence(it, a, b) }) },
+                    onCut = { stopPlay(); st.head = a; st.apply(ClipEdit.cut(st.samples, a, b), st.manual?.let { NoteEdits.cut(it, a, b) }) },
+                    onKeep = { stopPlay(); st.head = 0; st.apply(ClipEdit.keep(st.samples, a, b), st.manual?.let { NoteEdits.keep(it, a, b) }) },
                     onLearn = {
                         st.noise = ClipEdit.noiseProfile(st.samples, a, b)
                         st.sel = null
@@ -686,7 +869,7 @@ private fun SelectionCard(
                 style = MaterialTheme.typography.titleLarge,
             )
             Text(
-                "${clock(a / CLIP_RATE.toDouble())} – ${clock(b / CLIP_RATE.toDouble())}  ·  long-press another to select up to it",
+                "${clock(a / CLIP_RATE.toDouble())} – ${clock(b / CLIP_RATE.toDouble())}  ·  hold and drag to select more",
                 style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
             )
         }
@@ -717,7 +900,8 @@ private fun SelectionCard(
 @Composable
 private fun RecBar(
     bar: Bar, items: List<RecItem>, blocks: FloatArray, sel: Pair<Int, Int>?, head: Int, fingerSp: Float?,
-    modifier: Modifier, onTap: (RecItem) -> Unit, onLongPress: (RecItem) -> Unit,
+    modifier: Modifier, onTap: (RecItem) -> Unit, barIndex: Int, onPlaced: (Long, Rect?) -> Unit,
+    stretching: HeardNote?, onStretch: (HeardNote, Boolean, Int) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val rowH = noteRowH(false)
@@ -729,6 +913,8 @@ private fun RecBar(
         }
         BoxWithConstraints(Modifier.weight(1f)) {
             val minW = remember(metrics) { minNoteWidth(metrics, false, density) }
+            // A bar is BAR_SAMPLES across its width; how far a handle moves, in samples.
+            val samplesPerPx = RecordingSheet.BAR_SAMPLES / with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
             val widths = remember(bar.spans, maxWidth, minW) { spanWidths(bar.spans, maxWidth, minW) }
             val grid = cs.outlineVariant
             val wave = cs.onSurfaceVariant.copy(alpha = 0.16f)
@@ -742,6 +928,8 @@ private fun RecBar(
                 },
             ) {
                 items.forEachIndexed { i, it ->
+                    val key = barIndex * 1000L + i
+                    DisposableEffect(key) { onDispose { onPlaced(key, null) } }
                     val picked = sel != null && it.end > it.start && it.start >= sel.first && it.end <= sel.second
                     Box(
                         Modifier.width(widths[i]).fillMaxHeight()
@@ -769,7 +957,8 @@ private fun RecBar(
                                     drawLine(RecordRed, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
                                 }
                             }
-                            .combinedClickable(onClick = { onTap(it) }, onLongClick = { onLongPress(it) }),
+                            .onGloballyPositioned { c -> onPlaced(key, c.boundsInRoot()) }
+                            .clickable { onTap(it) },
                         contentAlignment = Alignment.Center,
                     ) {
                         when (it.span.kind) {
@@ -785,10 +974,42 @@ private fun RecBar(
                             Kind.REST -> Box(Modifier.width(14.dp).height(5.dp).background(cs.outline.copy(alpha = 0.55f), RoundedCornerShape(50)))
                             else -> {}
                         }
+                        // The one selected note's own ends get handles: drag one to make the note shorter or longer.
+                        val h = it.heard
+                        if (it.span.kind != Kind.REST && h != null && h == stretching) {
+                            if (!it.span.contFromPrev) StretchHandle(Alignment.CenterStart, samplesPerPx) { d -> onStretch(h, true, d) }
+                            if (!it.span.contToNext) StretchHandle(Alignment.CenterEnd, samplesPerPx) { d -> onStretch(h, false, d) }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/** A grip on one end of a note. Shows where the end will go while dragged; reports the move in samples. */
+@Composable
+private fun BoxScope.StretchHandle(side: Alignment, samplesPerPx: Float, onDone: (Int) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var drag by remember { mutableFloatStateOf(0f) }
+    val left = side == Alignment.CenterStart
+    Box(
+        Modifier.align(side).width(26.dp).fillMaxHeight()
+            .offset { IntOffset(drag.roundToInt(), 0) }
+            .pointerInput(samplesPerPx) {
+                detectHorizontalDragGestures(
+                    onDragEnd = { val d = (drag * samplesPerPx).roundToInt(); drag = 0f; if (d != 0) onDone(d) },
+                    onDragCancel = { drag = 0f },
+                ) { change, dx -> change.consume(); drag += dx }
+            }
+            .semantics { contentDescription = if (left) "drag to move the note's start" else "drag to move the note's end" },
+        contentAlignment = if (left) Alignment.CenterStart else Alignment.CenterEnd,
+    ) {
+        Box(
+            Modifier.padding(horizontal = 2.dp).width(7.dp).fillMaxHeight(0.62f)
+                .background(cs.primary, RoundedCornerShape(50))
+                .border(1.5.dp, cs.surface, RoundedCornerShape(50)),
+        )
     }
 }
 
@@ -988,3 +1209,98 @@ private fun share(context: Context, f: File) {
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     context.startActivity(Intent.createChooser(send, f.nameWithoutExtension))
 }
+
+/** The app's starting point: Basic Pitch's defaults, but keeping quicker notes, which a violin plays a lot of. */
+private val DefaultTuning = NoteEvents.Tuning(minFrames = 7)
+
+private fun loadTuning(p: SharedPreferences) = NoteEvents.Tuning(
+    onset = p.getFloat("noteOnset", DefaultTuning.onset),
+    frame = p.getFloat("noteFrame", DefaultTuning.frame),
+    minFrames = p.getInt("noteMinFrames", DefaultTuning.minFrames),
+)
+
+private fun saveTuning(p: SharedPreferences, t: NoteEvents.Tuning) {
+    p.edit().putFloat("noteOnset", t.onset).putFloat("noteFrame", t.frame).putInt("noteMinFrames", t.minFrames).apply()
+}
+
+/** Three sliders for how the notes are drawn out of what the model heard. The sheet follows as they move. */
+@Composable
+private fun TuningCard(
+    haze: HazeState, t: NoteEvents.Tuning, edited: Boolean,
+    violin: Boolean, violinState: String?, onViolin: (Boolean) -> Unit,
+    onChange: (NoteEvents.Tuning) -> Unit, onClose: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val card = RoundedCornerShape(24.dp)
+    Column(Modifier.width(380.dp).liquidGlass(haze, card, floating = true, sheen = false).padding(horizontal = 20.dp, vertical = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Note finding", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton({ onChange(DefaultTuning) }, enabled = t != DefaultTuning) { Text("Reset") }
+            IconButton(onClose) { Icon(Icons.Default.Close, "Close") }
+        }
+        if (edited) Text(
+            "You've stretched notes by hand. Moving these finds the notes afresh; Undo brings your edits back.",
+            style = MaterialTheme.typography.bodySmall, color = cs.tertiary,
+        )
+        // Which model listens.
+        Text("Listener", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassChip(haze, !violin, "Basic Pitch", { onViolin(false) })
+            GlassChip(haze, violin, "Violin model", { onViolin(true) })
+        }
+        Text(
+            if (violin) (violinState?.let { "$it. " } ?: "") + "Trained on solo violin. Slower: about a minute for a minute of sound."
+            else "Quick, for any instrument.",
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+        )
+        @Composable
+        fun Setting(label: String, value: String, hint: String, content: @Composable () -> Unit) {
+            Row(Modifier.padding(top = 6.dp)) {
+                Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                Text(value, style = MaterialTheme.typography.labelLarge, color = cs.primary)
+            }
+            content()
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+        Setting("Shortest note", "${(t.minFrames * NoteEvents.FRAME_MS).roundToInt()} ms", "Lower catches quick notes. Higher drops blips and scrapes.") {
+            Slider(t.minFrames.toFloat(), { onChange(t.copy(minFrames = it.roundToInt())) }, valueRange = 3f..16f, steps = 12)
+        }
+        Setting("Confidence", "${(t.frame * 100).roundToInt()}%", "Higher drops faint, doubtful notes. Lower finds more, noise too.") {
+            Slider(t.frame, { onChange(t.copy(frame = it)) }, valueRange = 0.15f..0.6f)
+        }
+        // Shown so that right means more splitting: a lower onset threshold starts notes more readily.
+        val split = 1f - t.onset
+        Setting("Note splitting", "${(split * 100).roundToInt()}%", "Higher splits a repeated note into its strokes. Lower joins them.") {
+            Slider(split, { onChange(t.copy(onset = 1f - it)) }, valueRange = 0.2f..0.8f)
+        }
+    }
+}
+
+/**
+ * Hold, then drag: selects across the notes like selecting text. A plain tap or a scroll passes straight
+ * through to the notes and the list; once the hold is reached, the drag is ours and nothing under it scrolls
+ * or taps. Positions are local to this element.
+ */
+private fun Modifier.holdAndDrag(onStart: (Offset) -> Unit, onMove: (Offset) -> Unit, onEnd: () -> Unit): Modifier =
+    pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val other = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
+                    // Let go (a tap) or moved off (a scroll): not ours.
+                    if (!c.pressed || (c.position - down.position).getDistance() > viewConfiguration.touchSlop) return@withTimeoutOrNull true
+                }
+                @Suppress("UNREACHABLE_CODE") true
+            }
+            if (other != null) return@awaitEachGesture
+            onStart(down.position)
+            while (true) {
+                val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                c.consume()
+                if (!c.pressed) break
+                onMove(c.position)
+            }
+            onEnd()
+        }
+    }
