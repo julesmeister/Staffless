@@ -10,3 +10,4 @@ build/
 *.jks
 *.keystore
 secrets.properties
+graphify-out/

@@ -55,7 +55,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 
-private enum class Where { Library, Viewer, Edit }
+private enum class Where { Library, Viewer, Edit, Record }
 private data class Dest(val where: Where, val id: String? = null, val prefill: String? = null)
 
 private val DestSaver = listSaver<Dest, Any?>(
@@ -126,6 +126,7 @@ private fun AppContent(
             sheets,
             onOpen = { dest = Dest(Where.Viewer, it) },
             onImport = { dest = Dest(Where.Edit) },
+            onRecord = { dest = Dest(Where.Record) },
             onCopyPrompt = copyPrompt,
             onPasteChart = pasteChart,
             onDelete = vm::delete,
@@ -146,12 +147,13 @@ private fun AppContent(
         // A phone on its side is wide but short: the floating library would cover most of the chart.
         val twoPane = maxWidth >= TwoPaneWidth && maxHeight >= TwoPaneHeight
 
-        BackHandler(enabled = dest.where == Where.Edit || (!twoPane && dest.where != Where.Library)) {
+        BackHandler(enabled = dest.where == Where.Edit || dest.where == Where.Record || (!twoPane && dest.where != Where.Library)) {
             dest = if (dest.where == Where.Edit && dest.id != null) Dest(Where.Viewer, dest.id) else Dest(Where.Library)
         }
 
         AnimatedContent(
-            targetState = if (twoPane && dest.where != Where.Edit) Dest(Where.Library) else dest,
+            // Editing and recording take the whole window, even beside the library.
+            targetState = if (twoPane && dest.where != Where.Edit && dest.where != Where.Record) Dest(Where.Library) else dest,
             transitionSpec = {
                 val deeper = targetState.where.ordinal > initialState.where.ordinal
                 (slideInHorizontally { if (deeper) it / 8 else -it / 8 } + fadeIn()) togetherWith
@@ -162,6 +164,7 @@ private fun AppContent(
             val sheet = dest.id?.let { id -> sheets.firstOrNull { it.id == id } }
             when {
                 target.where == Where.Edit -> edit(dest, sheet)
+                target.where == Where.Record -> com.julesmeister.staffless.ui.recorder.RecorderScreen(onBack = { dest = Dest(Where.Library) })
                 twoPane -> {
                     // Tablet landscape: library list on the left, the open chart on the right.
                     val open = sheet ?: sheets.firstOrNull()
@@ -203,6 +206,7 @@ private fun AppContent(
                                     sheets,
                                     onOpen = { dest = Dest(Where.Viewer, it) },
                                     onImport = { dest = Dest(Where.Edit) },
+                                    onRecord = { dest = Dest(Where.Record) },
                                     onCopyPrompt = copyPrompt,
                                     onPasteChart = pasteChart,
                                     onDelete = vm::delete,

@@ -155,6 +155,7 @@ fun LibraryScreen(
     sheets: List<Sheet>,
     onOpen: (String) -> Unit,
     onImport: () -> Unit,
+    onRecord: () -> Unit,
     onCopyPrompt: (Part) -> Unit,
     onPasteChart: () -> Unit,
     onDelete: (String) -> Unit,
@@ -186,7 +187,8 @@ fun LibraryScreen(
     )
     val title: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            StringBeads(Modifier.padding(end = 14.dp))
+            // The narrow floating panel has no room for the beads beside three buttons.
+            if (!pane) StringBeads(Modifier.padding(end = 14.dp))
             Text("Staffless", modifier = Modifier.semantics { heading() })
         }
     }
@@ -200,6 +202,7 @@ fun LibraryScreen(
         topBar = {
             val actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
                 com.julesmeister.staffless.ui.tuner.TunerButton()
+                com.julesmeister.staffless.ui.recorder.RecorderButton(onRecord)
                 com.julesmeister.staffless.ui.SizeButton()
             }
             if (pane) androidx.compose.material3.TopAppBar(

@@ -406,8 +406,8 @@ private fun Modifier.explainOnTap(onExplain: ((Explanation) -> Unit)?, shape: an
 
 /** A chart note pill on its own (legend, explanation card), not tappable. */
 @Composable
-fun NotePill(s: Span, modifier: Modifier = Modifier, compact: Boolean = true) {
-    NoteCapsule(s, s.note!!, compact, modifier, null)
+fun NotePill(s: Span, modifier: Modifier = Modifier, compact: Boolean = true, fingerSp: Float? = null) {
+    NoteCapsule(s, s.note!!, compact, modifier, null, fingerSp)
 }
 
 /** Bow direction drawn as an arrow with one consistent stroke: down = pull, up = push. */

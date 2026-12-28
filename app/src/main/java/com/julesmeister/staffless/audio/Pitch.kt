@@ -61,6 +61,27 @@ object Pitch {
         return if (accidental(n) == '♭') flatNames[pc] else sharpNames[pc]
     }
 
+    /**
+     * Where a pitch sits in first position: the highest open string at or below it, and the finger,
+     * the reverse of [midi]. A fifth above an open string is the next open string, except above E.
+     * Null below the G string or above E with the fourth finger.
+     */
+    fun firstPosition(midi: Int): PNote? {
+        val (string, base) = openStrings.entries.lastOrNull { midi >= it.value }?.toPair() ?: return null
+        return when (midi - base) {
+            0 -> PNote(string, 0, null)
+            1 -> PNote(string, 1, 'L')
+            2 -> PNote(string, 1, null)
+            3 -> PNote(string, 2, 'L')
+            4 -> PNote(string, 2, null)
+            5 -> PNote(string, 3, null)
+            6 -> PNote(string, 3, 'H')
+            7 -> PNote(string, 4, null)
+            8 -> PNote(string, 4, 'H')
+            else -> null
+        }
+    }
+
     /** Nearest note and how far off it is, in cents (-50..50). */
     fun nearest(hz: Double): Pair<Int, Int> {
         val m = midiOf(hz)
