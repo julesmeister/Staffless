@@ -93,6 +93,8 @@ import kotlinx.coroutines.launch
 import com.julesmeister.staffless.ui.glass.liquidGlass
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 
 /** Gap between bars that share a line. */
 private val BarGap = 18.dp
@@ -126,7 +128,10 @@ fun ViewerScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val prefs = context.getSharedPreferences("staffless", android.content.Context.MODE_PRIVATE)
-    var guideOpen by remember { mutableStateOf(prefs.getBoolean("guideOpen", true)) }
+    // Phones get every bit of height for the chart: the guide starts closed, margins are narrower,
+    // and the floating toolbars slide away while you scroll down.
+    val phone = com.julesmeister.staffless.ui.isPhone(androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp)
+    var guideOpen by remember { mutableStateOf(prefs.getBoolean("guideOpen", !phone)) }
     androidx.activity.compose.BackHandler(enabled = explained != null) { explained = null }
 
     // Playback: the whole chart through a small violin synth, with the sounding note lit up.
@@ -166,7 +171,17 @@ fun ViewerScreen(
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     // Side margins of the sheet, set with the slider in the settings menu.
-    var margin by remember { mutableIntStateOf(prefs.getInt("sheetMargin", 16)) }
+    var margin by remember { mutableIntStateOf(prefs.getInt("sheetMargin", if (phone) 8 else 16)) }
+    // Scrolling down hides the toolbars, scrolling up (or reaching the top) brings them back.
+    var chromeWanted by remember { mutableStateOf(true) }
+    val hideOnScroll = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                if (available.y < -6f) chromeWanted = false else if (available.y > 6f) chromeWanted = true
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        }
+    }
     var settingsOpen by remember { mutableStateOf(false) }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(bg)) {
@@ -201,7 +216,8 @@ fun ViewerScreen(
         CompositionLocalProvider(LocalPlayingSpan provides nowSpan) {
         LazyColumn(
             // The chart is the haze source, so it must be opaque.
-            Modifier.fillMaxSize().background(bg).hazeSource(haze),
+            Modifier.fillMaxSize().background(bg).hazeSource(haze)
+                .then(if (phone) Modifier.nestedScroll(hideOnScroll) else Modifier),
             state = listState,
             // Extra room at the bottom so the explanation card never hides the last bars.
             contentPadding = PaddingValues(top = chromeH + 12.dp, bottom = bottomInset + 220.dp),
@@ -261,8 +277,12 @@ fun ViewerScreen(
         }
 
         // Floating glass chrome: toolbar plus a beat ruler that lines up with the bar columns.
+        val atTop by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 60 } }
+        val chromeShown = !phone || chromeWanted || atTop || playing
+        val chromeY by androidx.compose.animation.core.animateDpAsState(if (chromeShown) 0.dp else -(chromeH + 16.dp), label = "chrome")
         Column(
             Modifier.align(Alignment.TopCenter)
+                .offset { androidx.compose.ui.unit.IntOffset(0, chromeY.roundToPx()) }
                 .statusBarsPadding().padding(top = 8.dp)
                 .width(contentWidth),
             verticalArrangement = Arrangement.spacedBy(8.dp),
